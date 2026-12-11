@@ -1,0 +1,5 @@
+FROM python:3.14-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY crawler.py .
+ENTRYPOINT ["python", "crawler.py"]
