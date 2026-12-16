@@ -21,11 +21,13 @@ class InitDbSqlTest(unittest.TestCase):
         inspector.get_table_names.return_value = []
         inspector.get_view_names.return_value = []
 
-        with patch.object(sys, "argv", ["init_db.py", str(schema)]), \
-             patch.dict(os.environ, {"DB_PASSWORD": "test"}), \
-             patch.object(init_db, "create_engine", return_value=engine), \
-             patch.object(init_db, "inspect", return_value=inspector), \
-             contextlib.redirect_stdout(io.StringIO()):
+        with (
+            patch.object(sys, "argv", ["init_db.py", str(schema)]),
+            patch.dict(os.environ, {"DB_PASSWORD": "test"}),
+            patch.object(init_db, "make_engine", return_value=engine),
+            patch.object(init_db, "inspect", return_value=inspector),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             self.assertEqual(init_db.main(), 0)
 
         self.assertEqual(sum(sql.startswith("CREATE TABLE") for sql in executed), 26)

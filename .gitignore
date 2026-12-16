@@ -3,3 +3,7 @@ __pycache__/
 build/
 *.egg-info/
 data/
+.env
+.env.*
+!.env.example
+.coverage

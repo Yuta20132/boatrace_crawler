@@ -1,17 +1,30 @@
+x-runtime: &runtime
+  env_file:
+    - path: .env
+      required: false
+  networks: [shared]
+
 services:
   crawler:
-    build: .
+    <<: *runtime
+    build:
+      context: .
+      target: crawler
     volumes:
-      - ./data:/app/data
+      - ${HOST_DATA_DIR:-./data}:/app/data
 
   init-db:
+    <<: *runtime
     profiles: [db-tools]
     build:
       context: .
       target: db-tools
     working_dir: /schema
     entrypoint: ["python", "/app/init_db.py"]
-    environment:
-      DB_HOST: host.docker.internal
     volumes:
       - ./schema:/schema:ro
+
+networks:
+  shared:
+    external: true
+    name: ${DOCKER_NETWORK:-yutaxxx_default}

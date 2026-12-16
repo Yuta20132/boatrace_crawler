@@ -3,3 +3,7 @@
 !crawler.py
 !init_db.py
 !pyproject.toml
+!uv.lock
+!src/
+!src/**
+**/__pycache__/

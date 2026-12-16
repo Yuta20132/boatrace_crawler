@@ -8,9 +8,10 @@ CREATE TABLE `source_fetches` (
   `source_url` TEXT NOT NULL COMMENT 'HTTP取得に使用したURL（対象日・R番号を含む）',
   `fetched_at_utc` DATETIME(6) NOT NULL COMMENT 'レスポンス本文受信完了時のPython UTC時計',
   `available_at_utc` DATETIME(6) NULL COMMENT '正規化バッチを公開する時にPythonが設定。全行と同一トランザクションで確定。失敗時NULL',
-  `raw_path` TEXT NOT NULL COMMENT 'クローラーが生成する圧縮JSON/HTMLの相対パス',
+  `raw_path` VARCHAR(512) COLLATE utf8mb4_bin NOT NULL COMMENT 'クローラーが生成する圧縮JSON/HTMLの相対パス',
   `body_sha256` BINARY(32) NOT NULL COMMENT '受信本文の圧縮前バイト列からPythonでSHA-256。異なる取得時刻で同一内容もあり得る',
   PRIMARY KEY (id),
+  UNIQUE KEY uq_source_fetches_raw_path (raw_path),
   INDEX (source_kind, fetched_at_utc)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='クローラーのHTTP応答・保存処理｜取得1回';
 
