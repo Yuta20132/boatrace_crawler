@@ -1,3 +1,5 @@
 *
 !Dockerfile
 !crawler.py
+!init_db.py
+!pyproject.toml
