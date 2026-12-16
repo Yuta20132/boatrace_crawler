@@ -1,0 +1,392 @@
+-- MySQL 8.0.16+ / 新規スキーマを選択してから実行。テーブルの作成順は外部キーの依存順。
+
+SET NAMES utf8mb4;
+
+CREATE TABLE `source_fetches` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'MySQL AUTO_INCREMENT',
+  `source_kind` VARCHAR(32) NOT NULL COMMENT '収集処理が設定。open_api、odds3t、omura_race、omura_comments、preinspection 等',
+  `source_url` TEXT NOT NULL COMMENT 'HTTP取得に使用したURL（対象日・R番号を含む）',
+  `fetched_at_utc` DATETIME(6) NOT NULL COMMENT 'レスポンス本文受信完了時のPython UTC時計',
+  `available_at_utc` DATETIME(6) NULL COMMENT '正規化バッチを公開する時にPythonが設定。全行と同一トランザクションで確定。失敗時NULL',
+  `raw_path` TEXT NOT NULL COMMENT 'クローラーが生成する圧縮JSON/HTMLの相対パス',
+  `body_sha256` BINARY(32) NOT NULL COMMENT '受信本文の圧縮前バイト列からPythonでSHA-256。異なる取得時刻で同一内容もあり得る',
+  PRIMARY KEY (id),
+  INDEX (source_kind, fetched_at_utc)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='クローラーのHTTP応答・保存処理｜取得1回';
+
+CREATE TABLE `stadiums` (
+  `stadium_number` TINYINT UNSIGNED NOT NULL COMMENT 'API v1 codes.md の場番号 1〜24',
+  `name` VARCHAR(32) NOT NULL COMMENT '同コード表の場名',
+  `water_type` VARCHAR(16) NULL COMMENT '各場の水面特性にある水質を fresh / sea / brackish に変換',
+  `has_tide` BOOLEAN NULL COMMENT '各場の水面解説で潮汐の影響を明記した場合に設定。未確認はNULL',
+  `latitude` DECIMAL(9,6) NULL COMMENT '水面図と地図で確認した競走水面中心の緯度。手動登録、WGS84',
+  `longitude` DECIMAL(9,6) NULL COMMENT '同じ地点の経度。手動登録、WGS84',
+  `course_direction_deg` DECIMAL(5,2) NULL COMMENT '北向きが確認できる水面図からスタート進行方位を真北0度・時計回りで計測',
+  `course_width_m` DECIMAL(7,2) NULL COMMENT '公式水面図のスタートライン位置の幅。位置が不明ならNULL',
+  `has_original_exhibition` BOOLEAN NULL COMMENT '場公式の独自計測案内を確認して手動設定。非開催時の空欄は判定に使わない',
+  `reference_urls` JSON NULL COMMENT '管理者が確認した公開資料URLを項目別に記録',
+  PRIMARY KEY (stadium_number),
+  CHECK (stadium_number BETWEEN 1 AND 24)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='APIコード表・各場の公式水面図・管理者設定｜1場';
+
+CREATE TABLE `racers` (
+  `racer_number` SMALLINT UNSIGNED NOT NULL COMMENT 'Open API E.number、T.number または期別成績の登番',
+  `name` VARCHAR(80) NULL COMMENT 'Open API E.name または期別成績の氏名。最新の表記',
+  `gender_code` TINYINT UNSIGNED NULL COMMENT '期別成績の性別コード。1=男、2=女',
+  `birth_date` DATE NULL COMMENT '期別成績の年号と生年月日6桁から西暦変換',
+  `height_cm` SMALLINT UNSIGNED NULL COMMENT '期別成績の身長cm。最新値',
+  `registration_period` SMALLINT UNSIGNED NULL COMMENT '期別成績の養成期。先頭ゼロを除いて整数化',
+  `birthplace_number` TINYINT UNSIGNED NULL COMMENT 'Open API E.birthplace_number。APIの出身地コード',
+  `retired_at` DATE NULL COMMENT '公式の登録消除告知で日付を確認できる場合のみ手動登録',
+  `retirement_url` TEXT NULL COMMENT '登録消除告知の参照URL',
+  `profile_fetch_id` BIGINT UNSIGNED NULL COMMENT 'プロフィール補完に使用した期別ファイルの source_fetches.id',
+  PRIMARY KEY (racer_number),
+  FOREIGN KEY (profile_fetch_id) REFERENCES source_fetches (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Open APIと全国公式の期別成績ファイル｜選手登録番号ごと';
+
+CREATE TABLE `meetings` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'MySQL AUTO_INCREMENT',
+  `stadium_number` TINYINT UNSIGNED NOT NULL COMMENT '公式場コードまたはAPIのS。stadiums.stadium_number を参照',
+  `start_date` DATE NOT NULL COMMENT '公式開催日程の節初日。順延時も識別用の当初初日を保持',
+  `end_date` DATE NULL COMMENT '公式開催日程の終了予定日。順延時は最新の案内を反映',
+  `title` VARCHAR(255) NULL COMMENT '開催日程の名称。R.title で照合',
+  `grade_number` TINYINT UNSIGNED NULL COMMENT 'Open API R.grade_number。グレードコード',
+  `meeting_type` VARCHAR(40) NULL COMMENT '公式の開催区分を確認して分類。女子戦・ルーキー等。未判定はNULL',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT '原資料を取得した source_fetches.id',
+  PRIMARY KEY (id),
+  UNIQUE (stadium_number, start_date),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (stadium_number) REFERENCES stadiums (stadium_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全国公式の開催日程・Open API｜場ごとの1開催節';
+
+CREATE TABLE `motors` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'MySQL AUTO_INCREMENT',
+  `stadium_number` TINYINT UNSIGNED NOT NULL COMMENT '公式場コードまたはAPIのS。stadiums.stadium_number を参照',
+  `motor_number` SMALLINT UNSIGNED NOT NULL COMMENT '公式のモーター番号。E.motor_number と照合',
+  `usage_start_date` DATE NOT NULL COMMENT '場公式の使用開始日または新機材使用開始節の初日。確認できた世代のみ作成',
+  `usage_end_date` DATE NULL COMMENT '公式の最終使用日を含む。連続切替が確認できれば次世代開始日の前日',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT '原資料を取得した source_fetches.id',
+  `end_fetch_id` BIGINT UNSIGNED NULL COMMENT '終了日を裏付ける交換告知の source_fetches.id',
+  PRIMARY KEY (id),
+  UNIQUE (stadium_number, motor_number, usage_start_date),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (end_fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (stadium_number) REFERENCES stadiums (stadium_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='各場公式の交換告知・機材履歴｜モーターの1使用世代';
+
+CREATE TABLE `boats` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'MySQL AUTO_INCREMENT',
+  `stadium_number` TINYINT UNSIGNED NOT NULL COMMENT '公式場コードまたはAPIのS。stadiums.stadium_number を参照',
+  `boat_number` SMALLINT UNSIGNED NOT NULL COMMENT '公式のボート番号。E.boat_number と照合',
+  `usage_start_date` DATE NOT NULL COMMENT '場公式の使用開始日または新機材使用開始節の初日。確認できた世代のみ作成',
+  `usage_end_date` DATE NULL COMMENT '公式の最終使用日を含む。連続切替が確認できれば次世代開始日の前日',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT '原資料を取得した source_fetches.id',
+  `end_fetch_id` BIGINT UNSIGNED NULL COMMENT '終了日を裏付ける交換告知の source_fetches.id',
+  PRIMARY KEY (id),
+  UNIQUE (stadium_number, boat_number, usage_start_date),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (end_fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (stadium_number) REFERENCES stadiums (stadium_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='各場公式の交換告知・機材履歴｜ボートの1使用世代';
+
+CREATE TABLE `races` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'MySQL AUTO_INCREMENT',
+  `race_date` DATE NOT NULL COMMENT 'Open API R.date。取得対象日と一致することを確認',
+  `stadium_number` TINYINT UNSIGNED NOT NULL COMMENT 'Sを整数化。R.stadium_numberと照合',
+  `race_number` TINYINT UNSIGNED NOT NULL COMMENT 'Nを整数化。R.race_numberと照合',
+  `meeting_id` BIGINT UNSIGNED NULL COMMENT '場・開催日・節名を公式日程に照合して meetings.id を設定。一意に特定できるまでNULL',
+  PRIMARY KEY (id),
+  UNIQUE (race_date, stadium_number, race_number),
+  CHECK (race_number BETWEEN 1 AND 12),
+  FOREIGN KEY (meeting_id) REFERENCES meetings (id),
+  FOREIGN KEY (stadium_number) REFERENCES stadiums (stadium_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Open APIの日別番組｜開催日・場・R番号';
+
+CREATE TABLE `race_entries` (
+  `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
+  `entry_number` TINYINT UNSIGNED NOT NULL COMMENT 'Open APIの枠キーB、場公式の艇番。進入順に依存しない',
+  PRIMARY KEY (race_id, entry_number),
+  CHECK (entry_number BETWEEN 1 AND 6),
+  FOREIGN KEY (race_id) REFERENCES races (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Open APIの出走表の枠キー｜レースごとに1〜6枠';
+
+CREATE TABLE `race_programs` (
+  `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
+  `closed_at_utc` DATETIME(6) NULL COMMENT 'Open API R.closed_at。予定締切をJSTとして読みUTC化。変更時も履歴を残す',
+  `grade_number` TINYINT UNSIGNED NULL COMMENT 'Open API R.grade_number。グレードコード',
+  `title` VARCHAR(255) NULL COMMENT 'Open API R.title。開催タイトル',
+  `subtitle` VARCHAR(255) NULL COMMENT 'Open API R.subtitle。レースの副題',
+  `distance_m` SMALLINT UNSIGNED NULL COMMENT 'Open API R.distance。距離m',
+  `day_number` TINYINT UNSIGNED NULL COMMENT 'Open API R.day_number。節の何日目か',
+  `day_label` VARCHAR(32) NULL COMMENT 'Open API R.day_number_source。中止・順延を含む原表記',
+  PRIMARY KEY (race_id, fetch_id),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (race_id) REFERENCES races (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Open APIのレース直下｜レース別番組の各版';
+
+CREATE TABLE `entry_programs` (
+  `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
+  `entry_number` TINYINT UNSIGNED NOT NULL COMMENT 'Open APIの枠キーB、場公式の艇番。進入順に依存しない',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
+  `racer_number` SMALLINT UNSIGNED NULL COMMENT 'Open API E.number。選手登録番号',
+  `racer_name` VARCHAR(80) NULL COMMENT 'Open API E.name。選手名',
+  `rank_number` TINYINT UNSIGNED NULL COMMENT 'Open API E.rank_number。級別コード',
+  `branch_number` TINYINT UNSIGNED NULL COMMENT 'Open API E.branch_number。支部コード',
+  `birthplace_number` TINYINT UNSIGNED NULL COMMENT 'Open API E.birthplace_number。出身地コード',
+  `age` TINYINT UNSIGNED NULL COMMENT 'Open API E.age。出走時年齢',
+  `weight_kg` DECIMAL(5,2) NULL COMMENT 'Open API E.weight。出走表体重',
+  `flying_count` TINYINT UNSIGNED NULL COMMENT 'Open API E.flying_count。F数',
+  `late_count` TINYINT UNSIGNED NULL COMMENT 'Open API E.late_count。L数',
+  `average_st` DECIMAL(5,3) NULL COMMENT 'Open API E.average_start_timing。平均ST秒',
+  `national_win_rate` DECIMAL(5,2) NULL COMMENT 'Open API E.national_win_rate。全国勝率（勝点の指標）',
+  `local_win_rate` DECIMAL(5,2) NULL COMMENT 'Open API E.local_win_rate。当地勝率',
+  `motor_number` SMALLINT UNSIGNED NULL COMMENT 'Open API E.motor_number。場内のモーター番号',
+  `boat_number` SMALLINT UNSIGNED NULL COMMENT 'Open API E.boat_number。場内のボート番号',
+  `national_top_2_percent` DECIMAL(5,2) NULL COMMENT 'Open API E.national_top_2_percent。百分率で保存（0〜100）',
+  `national_top_3_percent` DECIMAL(5,2) NULL COMMENT 'Open API E.national_top_3_percent。百分率で保存（0〜100）',
+  `local_top_2_percent` DECIMAL(5,2) NULL COMMENT 'Open API E.local_top_2_percent。百分率で保存（0〜100）',
+  `local_top_3_percent` DECIMAL(5,2) NULL COMMENT 'Open API E.local_top_3_percent。百分率で保存（0〜100）',
+  `motor_top_2_percent` DECIMAL(5,2) NULL COMMENT 'Open API E.motor_top_2_percent。百分率で保存（0〜100）',
+  `motor_top_3_percent` DECIMAL(5,2) NULL COMMENT 'Open API E.motor_top_3_percent。百分率で保存（0〜100）',
+  `boat_top_2_percent` DECIMAL(5,2) NULL COMMENT 'Open API E.boat_top_2_percent。百分率で保存（0〜100）',
+  `boat_top_3_percent` DECIMAL(5,2) NULL COMMENT 'Open API E.boat_top_3_percent。百分率で保存（0〜100）',
+  `motor_id` BIGINT UNSIGNED NULL COMMENT '場・motor_number・開催日を motors の使用期間と照合。世代が不確実ならNULL',
+  `boat_id` BIGINT UNSIGNED NULL COMMENT '場・boat_number・開催日を boats の使用期間と照合。世代が不確実ならNULL',
+  PRIMARY KEY (race_id, entry_number, fetch_id),
+  INDEX (racer_number, race_id),
+  FOREIGN KEY (race_id, entry_number) REFERENCES race_entries (race_id, entry_number),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (racer_number) REFERENCES racers (racer_number),
+  FOREIGN KEY (motor_id) REFERENCES motors (id),
+  FOREIGN KEY (boat_id) REFERENCES boats (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Open APIのracers｜枠別出走表の各版';
+
+CREATE TABLE `entry_previews` (
+  `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
+  `entry_number` TINYINT UNSIGNED NOT NULL COMMENT 'Open APIの枠キーB、場公式の艇番。進入順に依存しない',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
+  `exhibition_course` TINYINT UNSIGNED NULL COMMENT 'Open API P.course_number。展示進入コース',
+  `exhibition_st` DECIMAL(5,3) NULL COMMENT 'Open API P.start_timing。展示ST。展示Fは負数',
+  `exhibition_time_sec` DECIMAL(6,3) NULL COMMENT 'Open API P.exhibition_time。全国共通の展示タイム（秒）',
+  `weight_kg` DECIMAL(5,2) NULL COMMENT 'Open API P.weight。展示時の当日体重',
+  `weight_adjustment_kg` DECIMAL(5,2) NULL COMMENT 'Open API P.weight_adjustment。調整重量',
+  `tilt_deg` DECIMAL(4,2) NULL COMMENT 'Open API P.tilt_adjustment。チルト角度',
+  `propeller_label` VARCHAR(16) NULL COMMENT 'Open API P.propeller。新品交換表示',
+  `parts` JSON NULL COMMENT 'Open API P.parts。各要素のnumberは部品コード、quantityは個数。配列をそのまま保存',
+  PRIMARY KEY (race_id, entry_number, fetch_id),
+  FOREIGN KEY (race_id, entry_number) REFERENCES race_entries (race_id, entry_number),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Open APIのpreview.racers｜枠別の展示情報';
+
+CREATE TABLE `race_weather` (
+  `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
+  `phase` VARCHAR(8) NOT NULL COMMENT '読み込んだJSONブロック名 preview / result',
+  `weather_number` TINYINT UNSIGNED NULL COMMENT 'Open API R.{phase}.weather_number。天候コード',
+  `wind_speed_mps` SMALLINT UNSIGNED NULL COMMENT 'Open API R.{phase}.wind_speed。風速',
+  `wind_direction_number` TINYINT UNSIGNED NULL COMMENT 'Open API R.{phase}.wind_direction_number。風向コード',
+  `wave_height_cm` SMALLINT UNSIGNED NULL COMMENT 'Open API R.{phase}.wave_height。波高',
+  `air_temperature_c` DECIMAL(5,2) NULL COMMENT 'Open API R.{phase}.air_temperature。気温',
+  `water_temperature_c` DECIMAL(5,2) NULL COMMENT 'Open API R.{phase}.water_temperature。水温',
+  PRIMARY KEY (race_id, phase, fetch_id),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (race_id) REFERENCES races (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Open APIのpreviewとresult｜レース別・時点別気象';
+
+CREATE TABLE `race_conditions` (
+  `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT '原資料を取得した source_fetches.id',
+  `is_fixed_entry` BOOLEAN NULL COMMENT 'beforeinfoの「進入固定」表示',
+  `has_stabilizer` BOOLEAN NULL COMMENT 'beforeinfoの「安定板使用」表示',
+  `is_shortened` BOOLEAN NULL COMMENT '公式の周回短縮の記載で判定。距離はR.distanceで照合',
+  `is_cancelled` BOOLEAN NULL COMMENT '全国公式の当該レース中止告知。結果欠損だけでは判定しない',
+  `withdrawn_entries` JSON NULL COMMENT 'informationの欠場告知を対象R・登録番号で出走表と照合し枠番号配列化。対象不明はNULL。当該告知以外の項目はNULL',
+  PRIMARY KEY (race_id, fetch_id),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (race_id) REFERENCES races (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全国公式 beforeinfo・information・開催告知｜レースごとの条件更新';
+
+CREATE TABLE `race_results` (
+  `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
+  `technique_number` TINYINT UNSIGNED NULL COMMENT 'Open API R.result.technique_number。決まり手コード',
+  `remarks` TEXT NULL COMMENT 'Open API R.result.remarks。返還や同着等の備考',
+  `refund_entries` JSON NULL COMMENT 'Open API R.result.refunds。返還艇の枠番配列',
+  PRIMARY KEY (race_id, fetch_id),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (race_id) REFERENCES races (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Open APIのresult｜レース結果の各版';
+
+CREATE TABLE `entry_results` (
+  `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
+  `entry_number` TINYINT UNSIGNED NOT NULL COMMENT 'Open APIの枠キーB、場公式の艇番。進入順に依存しない',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
+  `racer_number` SMALLINT UNSIGNED NULL COMMENT 'Open API T.number。結果側の登録番号。出走表と照合',
+  `actual_course` TINYINT UNSIGNED NULL COMMENT 'Open API T.course_number。本番進入コース',
+  `actual_st` DECIMAL(5,3) NULL COMMENT 'Open API T.start_timing。本番ST',
+  `place_code` TINYINT UNSIGNED NULL COMMENT 'Open API T.place_number。1〜6は着順、7以上は事故等のコード',
+  `place_label` VARCHAR(32) NULL COMMENT 'Open API T.place_number_source。失格・欠場などの表示原文',
+  PRIMARY KEY (race_id, entry_number, fetch_id),
+  FOREIGN KEY (race_id, fetch_id) REFERENCES race_results (race_id, fetch_id),
+  FOREIGN KEY (race_id, entry_number) REFERENCES race_entries (race_id, entry_number),
+  FOREIGN KEY (racer_number) REFERENCES racers (racer_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Open APIのresult.racers｜艇別本番結果';
+
+CREATE TABLE `payouts` (
+  `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
+  `bet_type` VARCHAR(24) NOT NULL COMMENT 'Open API R.result.payoutsの辞書キー（trifecta等）',
+  `item_index` SMALLINT UNSIGNED NOT NULL COMMENT '賭式ごとの配列の添字。Pythonで0始まり',
+  `combination` VARCHAR(16) NULL COMMENT 'Open API R.result.payouts[bet_type][item_index].combination。的中組番。順序と区切り文字を保存',
+  `amount_yen` INT UNSIGNED NULL COMMENT 'Open API R.result.payouts[bet_type][item_index].amount。100円あたりの払戻金額',
+  `label` VARCHAR(64) NULL COMMENT 'Open API R.result.payouts[bet_type][item_index].label。金額の代わりに表示される不成立等',
+  PRIMARY KEY (race_id, fetch_id, bet_type, item_index),
+  FOREIGN KEY (race_id, fetch_id) REFERENCES race_results (race_id, fetch_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Open APIのresult.payouts｜賭式ごとの払戻1件';
+
+CREATE TABLE `odds_snapshots` (
+  `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
+  `source_updated_at_utc` DATETIME(6) NULL COMMENT 'ODのオッズ更新時刻。開催日＋表示時刻をJSTとしてUTC化。表示がない場合はNULL',
+  `is_closing` BOOLEAN NULL COMMENT 'ODで「締切時オッズ」を確認したら1、発売中を確認したら0、判別不能ならNULL',
+  PRIMARY KEY (race_id, fetch_id),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (race_id) REFERENCES races (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全国公式 odds3t｜3連単オッズの取得1回';
+
+CREATE TABLE `trifecta_odds` (
+  `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
+  `first_entry` TINYINT UNSIGNED NOT NULL COMMENT 'ODの表見出しと行ラベルを展開した1着艇番。3艇は互いに異なる',
+  `second_entry` TINYINT UNSIGNED NOT NULL COMMENT 'ODの表見出しと行ラベルを展開した2着艇番。3艇は互いに異なる',
+  `third_entry` TINYINT UNSIGNED NOT NULL COMMENT 'ODの表見出しと行ラベルを展開した3着艇番。3艇は互いに異なる',
+  `odds` DECIMAL(10,2) NULL COMMENT 'ODの対象組み合わせの倍率。数値以外はNULL',
+  `raw_odds` VARCHAR(40) NULL COMMENT 'ODのセルの元表示。欠場・発売なし等の文字を保持',
+  PRIMARY KEY (race_id, fetch_id, first_entry, second_entry, third_entry),
+  CHECK (first_entry <> second_entry AND second_entry <> third_entry AND first_entry <> third_entry),
+  FOREIGN KEY (race_id, fetch_id) REFERENCES odds_snapshots (race_id, fetch_id),
+  FOREIGN KEY (race_id, first_entry) REFERENCES race_entries (race_id, entry_number),
+  FOREIGN KEY (race_id, second_entry) REFERENCES race_entries (race_id, entry_number),
+  FOREIGN KEY (race_id, third_entry) REFERENCES race_entries (race_id, entry_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全国公式 odds3t｜1回の取得内の1組番';
+
+CREATE TABLE `original_exhibitions` (
+  `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
+  `entry_number` TINYINT UNSIGNED NOT NULL COMMENT 'Open APIの枠キーB、場公式の艇番。進入順に依存しない',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
+  `lap_time_sec` DECIMAL(6,3) NULL COMMENT '各場の独自展示表の「一周」欄。大村はOM。非提供・未計測ならNULL',
+  `half_lap_time_sec` DECIMAL(6,3) NULL COMMENT '三国などの独自展示「半周ラップ」秒。大村ではNULL',
+  `turn_time_sec` DECIMAL(6,3) NULL COMMENT '各場の独自展示表の「まわり足」欄。大村はOM。非提供・未計測ならNULL',
+  `straight_time_sec` DECIMAL(6,3) NULL COMMENT '各場の独自展示表の「直線」欄。大村はOM。非提供・未計測ならNULL',
+  `exhibition_rating` DECIMAL(4,1) NULL COMMENT 'OM「展示評価」',
+  `rating_max` TINYINT UNSIGNED NULL COMMENT '同画面の凡例の満点。大村の確認画面は7。過去年の値に一律適用しない',
+  `start_type` CHAR(1) NULL COMMENT 'OMのスロー/ダッシュ表示 S・D',
+  PRIMARY KEY (race_id, entry_number, fetch_id),
+  FOREIGN KEY (race_id, entry_number) REFERENCES race_entries (race_id, entry_number),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='各場公式の展示表（大村 OM・三国）｜枠別の独自計測';
+
+CREATE TABLE `entry_motor_ratings` (
+  `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
+  `entry_number` TINYINT UNSIGNED NOT NULL COMMENT 'Open APIの枠キーB、場公式の艇番。進入順に依存しない',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
+  `motor_rating` VARCHAR(32) NULL COMMENT 'OMの「M評価（記者）」。画像なら凡例で意味を確認して対応する表示記号を保存',
+  `acceleration_rating` VARCHAR(32) NULL COMMENT 'OMの「出足」。画像なら凡例で意味を確認して対応する表示記号を保存',
+  `straight_rating` VARCHAR(32) NULL COMMENT 'OMの「伸足」。画像なら凡例で意味を確認して対応する表示記号を保存',
+  `turn_rating` VARCHAR(32) NULL COMMENT 'OMの「回足」。画像なら凡例で意味を確認して対応する表示記号を保存',
+  PRIMARY KEY (race_id, entry_number, fetch_id),
+  FOREIGN KEY (race_id, entry_number) REFERENCES race_entries (race_id, entry_number),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='大村公式 OM｜枠別の記者評価';
+
+CREATE TABLE `racer_comments` (
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
+  `item_index` SMALLINT UNSIGNED NOT NULL COMMENT '取得本文中の発言順にPythonで採番（0始まり）',
+  `stadium_number` TINYINT UNSIGNED NOT NULL COMMENT 'CMの取得先設定（大村=24）',
+  `racer_number` SMALLINT UNSIGNED NOT NULL COMMENT 'CMの選手リンクの登録番号。OMなら出走表の枠と登録番号を照合',
+  `race_id` BIGINT UNSIGNED NULL COMMENT '発言の対象レースがページで特定できる場合のraces.id',
+  `published_at_utc` DATETIME(6) NULL COMMENT 'CMの掲載日＋表示時刻。日付・時刻を確定できた場合のみUTC化',
+  `comment_type` VARCHAR(16) NOT NULL COMMENT '発言に付く前検・直前・レース後などのラベルを正規化。判別不能はunknown',
+  `body` TEXT NOT NULL COMMENT 'CMまたはOMのコメント本文',
+  `meeting_id` BIGINT UNSIGNED NULL COMMENT 'CM・OMの開催節を公式日程と照合した meetings.id',
+  PRIMARY KEY (fetch_id, item_index),
+  INDEX (racer_number, fetch_id),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (race_id) REFERENCES races (id),
+  FOREIGN KEY (meeting_id) REFERENCES meetings (id),
+  FOREIGN KEY (racer_number) REFERENCES racers (racer_number),
+  FOREIGN KEY (stadium_number) REFERENCES stadiums (stadium_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='大村公式 CM・OM｜取得ページ内の1発言';
+
+CREATE TABLE `pre_inspections` (
+  `meeting_id` BIGINT UNSIGNED NOT NULL COMMENT '公式日程の場・節初日で meetings.id を解決',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
+  `racer_number` SMALLINT UNSIGNED NOT NULL COMMENT 'INSの登録番号',
+  `motor_number` SMALLINT UNSIGNED NULL COMMENT 'INSのモーター番号',
+  `boat_number` SMALLINT UNSIGNED NULL COMMENT 'INSのボート番号',
+  `time_sec` DECIMAL(6,3) NULL COMMENT 'INSの前検タイム。順位列はソート基準で変わるのでタイム順位には流用しない',
+  PRIMARY KEY (meeting_id, racer_number, fetch_id),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (meeting_id) REFERENCES meetings (id),
+  FOREIGN KEY (racer_number) REFERENCES racers (racer_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全国公式 rankingmotor｜開催節・選手別の前検記録';
+
+CREATE TABLE `tide_observations` (
+  `stadium_number` TINYINT UNSIGNED NOT NULL COMMENT '公式場コードまたはAPIのS。stadiums.stadium_number を参照',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT '原資料を取得した source_fetches.id',
+  `station_code` VARCHAR(24) NOT NULL COMMENT '気象庁の地点記号。場と地点の対応は管理者が水域を確認して登録',
+  `tide_kind` VARCHAR(16) NOT NULL COMMENT 'ファイル種別から predicted（天文潮位）または observed（実測）',
+  `target_at_utc` DATETIME(6) NOT NULL COMMENT '資料の対象年月日・時刻をUTC化。時刻系は資料の凡例を参照',
+  `height_cm` DECIMAL(8,2) NULL COMMENT '毎時潮位のcm値。欠測記号はNULL',
+  `datum` VARCHAR(100) NULL COMMENT '資料の基準面名または零点の記載。基準面が違う数値は直接比較しない',
+  PRIMARY KEY (stadium_number, station_code, tide_kind, target_at_utc, fetch_id),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (stadium_number) REFERENCES stadiums (stadium_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='気象庁の潮位表・潮位観測資料｜場に割り当てた地点・対象時刻・資料版';
+
+CREATE TABLE `meeting_standings` (
+  `meeting_id` BIGINT UNSIGNED NOT NULL COMMENT '公式日程の場・節初日で meetings.id を解決',
+  `racer_number` SMALLINT UNSIGNED NOT NULL COMMENT '公式表の登録番号を racers.racer_number と照合',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT '原資料を取得した source_fetches.id',
+  `ranking` SMALLINT UNSIGNED NULL COMMENT '得点率一覧の順位。数値以外はNULL',
+  `score_rate` DECIMAL(7,3) NULL COMMENT '節間成績の得点率',
+  `points` SMALLINT NULL COMMENT '同表の得点。表示値を整数化',
+  `penalty_points` SMALLINT NULL COMMENT '同表の減点。原表の符号を保持',
+  `remarks` TEXT NULL COMMENT '同表の備考欄。順位除外等の文字を保持',
+  PRIMARY KEY (meeting_id, racer_number, fetch_id),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (meeting_id) REFERENCES meetings (id),
+  FOREIGN KEY (racer_number) REFERENCES racers (racer_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全国公式 pointrank｜開催節・選手ごとの得点率の各版';
+
+CREATE TABLE `racer_period_stats` (
+  `racer_number` SMALLINT UNSIGNED NOT NULL COMMENT '公式表の登録番号を racers.racer_number と照合',
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT '原資料を取得した source_fetches.id',
+  `period_year` SMALLINT UNSIGNED NOT NULL COMMENT '公式ダウンロードリンクの適用年（西暦）',
+  `period_half` TINYINT UNSIGNED NOT NULL COMMENT 'ダウンロードリンクの前期=1、後期=2',
+  `start_date` DATE NULL COMMENT '算出期間（自）8桁を日付変換',
+  `end_date` DATE NULL COMMENT '算出期間（至）8桁を日付変換',
+  `class_label` VARCHAR(8) NULL COMMENT '固定長レコードの級をトリム',
+  `win_rate` DECIMAL(5,2) NULL COMMENT '勝率4桁を100で割る。0756は7.56',
+  `top2_percent` DECIMAL(5,2) NULL COMMENT '複勝率4桁を10で割る。0459は45.9%',
+  `starts` SMALLINT UNSIGNED NULL COMMENT '出走回数3桁',
+  `average_st` DECIMAL(5,3) NULL COMMENT '平均スタートタイミング3桁を100で割る。016は0.16秒',
+  PRIMARY KEY (racer_number, period_year, period_half, fetch_id),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
+  FOREIGN KEY (racer_number) REFERENCES racers (racer_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全国公式のレーサー期別成績ファイル｜選手・適用期・取得版';
+
+CREATE TABLE `racer_comment_analyses` (
+  `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT '入力元 racer_comments.fetch_id',
+  `item_index` SMALLINT UNSIGNED NOT NULL COMMENT '入力元 racer_comments.item_index。fetch_idと合わせ発言を特定',
+  `model_version` VARCHAR(128) NOT NULL COMMENT '推論処理が記録するモデル名と固定バージョン',
+  `prompt_hash` BINARY(32) NOT NULL COMMENT 'Pythonで指示テンプレートと出力仕様のSHA-256を計算',
+  `acceleration_score` TINYINT NULL COMMENT 'racer_comments.body に対するLLMの出足評価。−2〜2、言及なしはNULL',
+  `straight_score` TINYINT NULL COMMENT 'racer_comments.body に対するLLMの伸び評価。−2〜2、言及なしはNULL',
+  `turn_score` TINYINT NULL COMMENT 'racer_comments.body に対するLLMの回り足評価。−2〜2、言及なしはNULL',
+  `adjustment_planned` BOOLEAN NULL COMMENT 'LLMが整備予定の明示を抽出。判断不能はNULL',
+  `analyzed_at_utc` DATETIME(6) NOT NULL COMMENT '推論結果が利用可能になったUTC時刻をPythonが記録',
+  PRIMARY KEY (fetch_id, item_index, model_version, prompt_hash),
+  FOREIGN KEY (fetch_id, item_index) REFERENCES racer_comments (fetch_id, item_index)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='自前のLLM推論｜発言・モデル版・指示版ごとの解析結果';
