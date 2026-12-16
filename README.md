@@ -1,42 +1,54 @@
 # boatrace_crawler
 
-Docker Compose で Python クローラーを実行し、Boatrace Open API の日別 JSON を取得します。Mac と Ubuntu Server で同じコマンドを使用できます。
+Boatrace Open API の日別 JSON を取得するクローラーです。原文の gzip 保存、共有 MySQL への取得履歴の登録、正規化データを公開するためのトランザクション処理を備えています。
 
-## 初回起動
+## 初回設定
 
-Docker と Compose が利用できる環境で、リポジトリ直下から実行します。
+Python 3.14、uv、Docker Compose を使用します。Mac と Ubuntu Server で同じ Compose コマンドを実行できます。
 
 ```sh
-docker compose build crawler
+docker inspect shared-mysql --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}'
+cp .env.example .env
+docker compose config --quiet
+docker compose --profile db-tools build
+```
+
+`.env` の `DOCKER_NETWORK` に共有 MySQL のネットワーク名を設定し、`DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PASSWORD` を接続先に合わせます。既定のネットワークは `yutaxxx_default`、接続先は `shared-mysql:3306/boatrace` です。Compose は `HOST_DATA_DIR` をコンテナの `/app/data` にマウントします。コンテナ内の原文保存先は `RAW_DATA_DIR` で、設定例は `/app/data/raw` です。開催日は日本時間で決まり、取得時刻と公開時刻は UTC で記録します。
+
+```sh
+docker compose run --rm crawler python -m boatrace_crawler.cli --help
+docker compose run --rm crawler python -m boatrace_crawler.cli db-check
+```
+
+## 原文の取得
+
+```sh
 docker compose run --rm crawler python crawler.py --date 2026-12-08
+docker compose run --rm crawler python -m boatrace_crawler.cli fetch-raw --date 2026-12-08
 ```
 
-## 当日分の取得
+`crawler.py` は保存先を `--output` で指定でき、既定では `RAW_DATA_DIR/open_api` 以下に保存します。日付省略時は日本時間の当日分を取得します。従来どおり JSON の構造を確認し、ファイル保存のみを行います。`docker compose run --rm crawler` でも実行できます。
 
-```sh
-docker compose run --rm crawler
-```
+`fetch-raw` は gzip と `source_fetches` の取得履歴を保存します。原文パスは `RAW_DATA_DIR` からの相対パスで、同日・同内容の再取得も個別の履歴に記録します。正規化前の `available_at_utc` は NULL です。接続や登録に失敗しても、保存済みの原文は残ります。日別 JSON の正規化・取り込み CLI は手順書の Phase 3 です。
 
-開催日の既定値は日本時間の当日です。ホスト側の `data/raw/open_api/YYYY-MM-DD/` に取得時刻（UTC）をファイル名とする `.json.gz` を保存します。同日の再取得では新しいスナップショットを追加します。
+## MySQL スキーマ
 
-```sh
-ls -lh data/raw/open_api/2026-12-08/
-```
-
-取得・検証エラーは標準エラーに表示し、終了コード 1 を返します。取得対象期間は[配信元の案内](https://boatraceopenapi.github.io/)を参照してください。
-
-## MySQL テーブルの作成
-
-設計書に対応する26テーブルは [`schema/boatrace.sql`](schema/boatrace.sql) に定義しています。MySQL 8.0.16 以降で、テーブルやビューがない空のデータベースを用意して実行します。
-
-Docker Desktop で MySQL の `3307` ポートを公開し、`boatrace` データベースを用意した状態で、リポジトリ直下から実行します。
+MySQL 8.0.16 以降の空の専用スキーマに、DDL 権限のあるユーザーで [26 テーブルの定義](schema/boatrace.sql) を適用します。`init-db` は `crawler` と同じ接続設定を使います。対話実行で `DB_PASSWORD` が未設定の場合はパスワードを入力できます。
 
 ```sh
 docker compose run --build --rm init-db boatrace.sql
+docker compose run --rm crawler python -m boatrace_crawler.cli db-check
 ```
 
-既定の接続先は `host.docker.internal:3307`、ユーザーは `root`、データベースは `boatrace` です。パスワードは実行時に入力します。接続先を変える場合は Compose の `run` に `-e DB_HOST=...` などを渡せます。非対話実行ではホストで `DB_PASSWORD` を設定し、`run -e DB_PASSWORD` でコンテナに渡します。
+Phase 2 より前に初期化済みの場合は、対象スキーマで [差分 SQL](schema/migrations/001_source_fetch_raw_path.sql) を一度適用します。`source_fetches.raw_path` に 512 文字を超える値や、新しい照合順序（`utf8mb4_bin`）で重複する値がある場合は事前に解消してください。`init-db boatrace.sql` はテーブルやビューがあるスキーマへの適用を拒否します。MySQL の DDL は途中まで適用される場合があるため、初期化に失敗したらテーブル一覧で状態を確認してください。独自のテーブル定義は [例](schema/example.py) のように `metadata` に記述し、`init-db example.py` で作成できます。
 
-SQL 定義は空のデータベースにのみ適用できます。MySQL のテーブル作成は途中で失敗すると、それまでに作成されたテーブルが残る場合があります。状態を確認してから復旧してください。既存テーブルの変更やデータ移行は行いません。
+## ローカルでの確認
 
-別のテーブルを Python で定義する場合は [`schema/example.py`](schema/example.py) を参考に、同じ `metadata` に定義して `docker compose run --build --rm init-db example.py` で実行できます。この場合は存在しないテーブルのみ作成します。
+```sh
+uv sync --locked --python 3.14
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest
+```
+
+MySQL 統合テストには、初期化済みの専用スキーマ `boatrace_phase2_test` が必要です。そのスキーマへの接続を設定してから `BOATRACE_TEST_MYSQL=1 uv run pytest tests/test_publication.py` で実行します。

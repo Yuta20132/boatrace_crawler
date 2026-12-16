@@ -2,12 +2,34 @@
 name = "boatrace-crawler"
 version = "0.1.0"
 description = "Collect daily Boatrace Open API snapshots"
-requires-python = ">=3.11"
-dependencies = ["PyMySQL[rsa]>=1.1,<2", "SQLAlchemy>=2.0,<3"]
+requires-python = ">=3.14"
+dependencies = [
+    "beautifulsoup4",
+    "httpx",
+    "lxml",
+    "pydantic",
+    "pydantic-settings",
+    "PyMySQL[rsa]>=1.1,<2",
+    "SQLAlchemy>=2.0,<3",
+    "tenacity",
+    "typer",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-cov", "ruff"]
 
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77,<83"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-py-modules = ["crawler", "init_db"]
+package-dir = {"" = "src"}
+
+[tool.ruff]
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
