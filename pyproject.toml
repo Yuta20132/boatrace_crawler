@@ -3,4 +3,11 @@ name = "boatrace-crawler"
 version = "0.1.0"
 description = "Collect daily Boatrace Open API snapshots"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["PyMySQL[rsa]>=1.1,<2", "SQLAlchemy>=2.0,<3"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["crawler", "init_db"]
