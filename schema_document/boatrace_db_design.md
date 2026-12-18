@@ -1,5 +1,6 @@
 # boatrace_crawler｜競艇予測用データベース設計書
-MySQL 8.0.16 以降・InnoDB・utf8mb4。Pythonから取り込む新規スキーマ。最初の22表で全国の番組・結果、3連単オッズ、大村の追加情報を扱い、23〜26は潮位・得点率・期別成績・コメント解析の拡張とする。
+MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は01〜26の26表。以下の「追加案」と27〜35の9表は[実装手順書](../document/boatrace_crawler_implementation.md)のPhase 4〜6で段階的に適用する設計で、適用後は35表となる。旧DBの行ID・更新時刻・集計済み最新値は引き継がない。
+
 ## 取得元と保存単位
 | 番号 | テーブル | 取得元コメント・1行の単位 |
 |---:|---|---|
@@ -19,7 +20,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。Pythonから取り込む新規スキー
 | 14 | `race_results` | Open APIのresult｜レース結果の各版 |
 | 15 | `entry_results` | Open APIのresult.racers｜艇別本番結果 |
 | 16 | `payouts` | Open APIのresult.payouts｜賭式ごとの払戻1件 |
-| 17 | `odds_snapshots` | 全国公式 odds3t｜3連単オッズの取得1回 |
+| 17 | `odds_snapshots` | 全国公式オッズ｜1画面の取得1回（現行は odds3t） |
 | 18 | `trifecta_odds` | 全国公式 odds3t｜1回の取得内の1組番 |
 | 19 | `original_exhibitions` | 各場公式の展示表（大村 OM・三国）｜枠別の独自計測 |
 | 20 | `entry_motor_ratings` | 大村公式 OM｜枠別の記者評価 |
@@ -29,6 +30,15 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。Pythonから取り込む新規スキー
 | 24 | `meeting_standings` | 全国公式 pointrank｜開催節・選手ごとの得点率の各版 |
 | 25 | `racer_period_stats` | 全国公式のレーサー期別成績ファイル｜選手・適用期・取得版 |
 | 26 | `racer_comment_analyses` | 自前のLLM推論｜発言・モデル版・指示版ごとの解析結果 |
+| 27 | `other_odds` | 全国公式4画面｜3連単以外の賭式・組番ごとの倍率 |
+| 28 | `racer_stat_snapshots` | 艇国データバンク｜選手の通算成績1取得 |
+| 29 | `racer_grade_stats` | グレード別成績・着順｜1区分 |
+| 30 | `racer_lane_stats` | 艇番別成績・進入コース｜1枠 |
+| 31 | `racer_course_stats` | コース別成績｜1進入コース |
+| 32 | `racer_course_winning_methods` | コース別決まり手｜1コース・1決まり手 |
+| 33 | `racer_venue_stats` | 場別成績｜1場 |
+| 34 | `meeting_versions` | 公式日程・出走表｜開催節の公表版 |
+| 35 | `collection_attempts` | 通信・解析・公開の実行記録｜1試行 |
 
 ## データ源と表記
 
@@ -37,6 +47,9 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。Pythonから取り込む新規スキー
 | API | [Boatrace Open API](https://boatraceopenapi.github.io/) の日別JSON。URLは `/api/v1/YYYY/YYYYMMDD.json`。過去年は配信元のアーカイブを使用。[v1スキーマ](https://github.com/boatraceopenapi/api/blob/gh-pages/docs/v1/schema.md)・[コード表](https://github.com/boatraceopenapi/api/blob/gh-pages/docs/v1/codes.md) |
 | R | `programs.stadiums[S].races[N]`。Sは場番号、Nはレース番号の文字列キー |
 | E / P / T | E = `R.racers[B]`、P = `R.preview.racers[B]`、T = `R.result.racers[B]`。Bは枠番の文字列キー |
+| 旧API | 旧版で使用した日別 `programs/v3`（番組）と `results/v2`（結果）。取得可否・項目の意味を原文で確認して用いる |
+| 公式HTML | 全国公式 `racelist`（出走表）、`beforeinfo`（直前情報）、`raceresult`（結果・払戻） |
+| 通算 | 艇国データバンク `https://boatrace-db.net/racer/aresult/regno/{登録番号}/` の7表。公式の期別資料と集計期間が異なる |
 | OD | [全国公式の3連単オッズ実例](https://boatrace.jp/owpc/pc/race/odds3t?hd=20260910&jcd=24&rno=3)。開催日 hd、場 jcd、R番号 rno を指定。[更新時刻・締切時表示の説明](https://www.boatrace.jp/owpc/pc/extra/about.html) |
 | OM | [大村公式のレース別出走表](https://omurakyotei.jp/yosou/sp/syussou/?day=20160629&race=08) の直前情報・選手コメント・モーター評価欄。[現行画面](https://alb.omurakyotei.jp/yosou/sp/syussou/) |
 | CM | [大村・全選手コメント一覧](https://www.omurakyotei.jp/yosou/comment.php)。節・選手単位の発言。レース後の追記もある |
@@ -382,7 +395,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。Pythonから取り込む新規スキー
 
 ## 17　`odds_snapshots`
 
-**テーブルコメント**　全国公式 odds3t｜3連単オッズの取得1回
+**テーブルコメント**　全国公式オッズ｜1画面の取得1回（現行は odds3t）
 
 `PRIMARY KEY (race_id, fetch_id)`  
 `FOREIGN KEY (fetch_id) REFERENCES source_fetches (id)`  
@@ -576,6 +589,117 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。Pythonから取り込む新規スキー
 | `adjustment_planned` | BOOLEAN | 任意 | LLMが整備予定の明示を抽出。判断不能はNULL |
 | `analyzed_at_utc` | DATETIME(6) | 必須 | 推論結果が利用可能になったUTC時刻をPythonが記録 |
 
+## 既存表の追加案と取得元の分離
+
+以下の追加列はすべてNULL可。既存行を推測で埋めず、各行の取得元は `source_fetches.source_kind` から解決する。01の取得元に `programs_v3`、`results_v2`、`racelist`、`beforeinfo`、`raceresult`、下記の5画面、`racer_stats`、`meeting_schedule` を使う。日別v1は従来どおり `open_api`。
+
+| 表 | 追加列とMySQL型 | 取得欄・変換・用途 |
+|---|---|---|
+| 02 stadiums | `official_name VARCHAR(64)`、`prefecture VARCHAR(16)` | 旧場定義の正式名・所在地を公式場一覧と照合。短名は既存name、2桁コードは場番号をゼロ埋め |
+| 09 race_programs | `grade_label VARCHAR(32)`、`is_night BOOLEAN`、`night_basis VARCHAR(32)` | 番組のグレード原表記、当日の夜間開催表示と根拠。明示表示は official、旧版の名称・18時以降の締切による推定は inferred。判別不能はNULL |
+| 10 entry_programs | `rank_label`、`branch_label`、`birthplace_label` 各 VARCHAR(32) | APIの各 number_source または出走表の級別・支部・出身地原表記。対応コードが未確定でも保持 |
+| 10 entry_programs | `national_first_percent`、`local_first_percent` 各 DECIMAL(6,3) | programs_v3の全国・当地top_1_percentが1着率と確認できた場合のみ使用（%）。勝率の点数と区別 |
+| 11 entry_previews | `propeller_changed BOOLEAN`、`parts_changed_count SMALLINT UNSIGNED` | 直前情報の交換表示・交換個数合計。部品名・コード・数量はparts、プロペラ原文はpropeller_label。確認済み交換なしは0 |
+| 12 race_weather | `weather_label VARCHAR(32)`、`wind_direction_label VARCHAR(64)`、`relative_wind_direction VARCHAR(32)`、`wind_mapping_version VARCHAR(32)` | 気象欄の天候と方位原文・画像クラス、場別の水面方位による相対風向と変換表の版。未検証の向きは変換しない |
+| 13 race_conditions | `race_status VARCHAR(24)`、`status_label VARCHAR(64)` | 番組・公式告知の scheduled / postponed / cancelled 等と原表示。確定状態は14を参照。結果の欠損から中止を推定しない |
+| 14 race_results | `result_status VARCHAR(24)`、`technique_label VARCHAR(32)` | 結果欄の finished / cancelled / void 等と決まり手原文。中止・不成立は表示に基づく |
+| 15 entry_results | `racer_name VARCHAR(80)`、`accident_info VARCHAR(64)`、`race_time_label VARCHAR(32)`、`race_time_sec DECIMAL(8,3)` | 結果側の氏名・事故区分・走破タイム原文と秒数。例 `1'48"5` → 108.500秒。着順原文はplace_label。事故等で計時なしは秒数NULL |
+| 16 payouts | `popularity SMALLINT UNSIGNED` | raceresult 払戻表の人気順位（1以上）。各的中組番と同じ行。未掲載・不成立はNULL、オッズから逆算しない |
+| 17 odds_snapshots | `page_kind VARCHAR(16)`、`scheduled_at_utc DATETIME(6)`、`deadline_at_utc DATETIME(6)` | 取得画面、ジョブ予定時刻、取得時点で確認した締切予定時刻。手動取得の予定時刻はNULL。旧版の締切基準の captured_at は実取得時刻に流用しない |
+
+### 複数の取得元を読むときの規則
+
+- 09〜16は同じ固定キーのまま取得元別の版を持つ。比較単位に `source_kind` を加え、API→HTML→同内容のAPIでAPIの版を増やさない。09はレース、10・11は枠、12はレースとphase、13は告知項目、14〜16はレースの結果一式で比較する。別ページの値をコピーして1つの取得IDに帰属させない。
+- 予測時刻で公開済みに絞った後、取得元内で受信時刻・取得ID降順に選ぶ。番組はv1、racelist、v3の順、展示・展示気象はv1、beforeinfoの順。優先元の未掲載だけを同一レース・同一枠・同一選手の次候補で補い、採用した列の取得IDを返す。0、明示された解除、空配列を欠損扱いしない。選手交代や条件変更をまたいで古い値を混ぜない。
+- 結果はv1、raceresult、v2の順に検証済みの親を1件選び、15・16は必ず同じ `(race_id, fetch_id)` で読む。公式の走破タイム・人気は別の公式結果一式を参照し、枠・登録番号・着順、賭式・正規化組番・金額・ラベルの整合を確認できた場合のみ表示時に併記する。取得IDを両方返す。同着の配列添字だけで他版と結合しない。訂正・不一致は自動合成せず再取得対象とする。
+
+## 27　`other_odds`（追加案）
+
+**テーブルコメント**　全国公式オッズ｜3連単以外の1画面・1賭式・1組番
+
+17は画面単位の親とし、PKと18のFKは維持する。新規親はpage_kindとsource_kindの一致を必須とし、`UNIQUE (race_id, page_kind, scheduled_at_utc)` で予定枠の重複を防ぐ。1画面内の全賭式と親、公開時刻を同時確定する。別画面の成功分は保持する。予定枠を取得済みなら重複起動をスキップする。手動での再取得は予定枠を割り当てず、別の取得IDで記録する。
+
+| 画面 | 正規化したbet_type | 6艇全組発売時 | 格納表・組番例 |
+|---|---|---:|---|
+| odds3t | trifecta | 120 | 18、着順どおり 2-1-3 |
+| odds3f | trio | 20 | 27、昇順 1=2=3 |
+| odds2tf | exacta / quinella | 30 / 15 | 27、着順どおり 2-1 / 昇順 1=2 |
+| oddsk | quinella_place | 15 | 27、昇順 1=2。旧名 quinellaPlace も受理 |
+| oddstf | win / place | 6 / 6 | 27、単一艇番 2 |
+
+`PRIMARY KEY (race_id, fetch_id, bet_type, combination)`、`FOREIGN KEY (race_id, fetch_id) REFERENCES odds_snapshots (race_id, fetch_id)`。賭式と画面の対応、組番の艇数・重複・各艇のrace_entries存在を検査する。18に保存した3連単は27に重複保存しない。
+
+| カラム | MySQL型 | NULL制約 | カラムコメント・取得元と変換方法 |
+|---|---|---|---|
+| `race_id` / `fetch_id` | 各 BIGINT UNSIGNED | 必須 | 親のレースIDと画面の取得ID |
+| `bet_type` | VARCHAR(24) | 必須 | 表見出しから上記6賭式に限定 |
+| `combination` | VARCHAR(16) | 必須 | 表頭と行見出しから作る上記の正規形 |
+| `odds` | DECIMAL(10,2) | 任意 | 単一倍率（倍） |
+| `minimum_odds` / `maximum_odds` | 各 DECIMAL(10,2) | 任意 | 幅表示の下限・上限（倍）。片方のみは禁止 |
+| `raw_odds` | VARCHAR(64) | 任意 | 倍率欄の元表示。欠場・発売停止を保持 |
+
+CHECKで単一値のみ、両端値のみ（下限≦上限）、全数値NULLのいずれかに限定し、負の倍率を拒否する。予測時は画面単位で `is_closing=0` かつ締切前に受信・公開済みの最新親を選ぶ。締切表示不明は使用しない。最終オッズも画面ごとの版を選び、親の取得時刻を画面間で揃えない。
+
+## 28　`racer_stat_snapshots`（追加案）
+
+**テーブルコメント**　艇国データバンク通算成績｜1選手の1回の取得。25の公式期別成績とは別系列。
+
+`PRIMARY KEY (racer_number, fetch_id)`、FKは03のracer_numberと01のid。1ページ1選手のため `UNIQUE (fetch_id)`、検索用 `INDEX (racer_number, as_of_date)`。同月の再取得でも異なる取得IDの履歴を保持する。
+
+| カラム | MySQL型 | NULL制約 | カラムコメント・取得元と変換方法 |
+|---|---|---|---|
+| `racer_number` | SMALLINT UNSIGNED | 必須 | ページ見出しの登録番号とURLを照合 |
+| `fetch_id` | BIGINT UNSIGNED | 必須 | 7表で共通の取得ID。URL、受信・公開時刻、本文ハッシュは01 |
+| `as_of_date` | DATE | 必須 | 月次収集の管理基準日（JST、既定は前月末）。サイト上の集計終了日を保証しない |
+| `racer_name` | VARCHAR(80) | 任意 | 見出しの氏名原表記 |
+| `source_updated_at_utc` | DATETIME(6) | 任意 | 最終データ更新の表示日時をJSTからUTCへ変換 |
+| `content_hash` | BINARY(32) | 必須 | 取得メタデータを除く正規化7表と選手情報をキー順・行順固定のUTF-8 JSONにしてSHA-256 |
+
+29〜33はすべて `racer_number SMALLINT UNSIGNED` と `fetch_id BIGINT UNSIGNED` が必須。両列で28を参照し、以下の区分キーを加えて各表のPKとする。観測値は未掲載ならNULL、確認した0は0。件数は INT UNSIGNED、割合は DECIMAL(6,3) の百分率。各表の見出しと対応列をMySQL COMMENTに記す。
+
+| 共通の列群 | 列と取得元 |
+|---|---|
+| 出走・連対 | 出走数 `race_count`、1着数 `first_count`、1着率 `first_place_rate`、2・3連対率 `top_2_rate`、`top_3_rate` |
+| 優出・優勝 | 優出数 `final_count`、優勝数 `championship_count` |
+| 節・勝率 | 出場節数 `event_count`、表示勝率 `ability_index DECIMAL(6,3)`（点） |
+| スタート | 平均ST `average_start_timing DECIMAL(5,3)`（秒）、平均ST順 `average_start_rank DECIMAL(5,3)`（順位） |
+
+## 29　`racer_grade_stats`（追加案）
+
+グレード別成績とグレード別着順を区分で結合。区分キー `grade VARCHAR(16)` 必須、sg / g1 / g2 / g3 / general / total の6区分。上記4列群に加え、2〜6着数 `second_count`、`third_count`、`fourth_count`、`fifth_count`、`sixth_count`、事故別件数 `disqualification_s0_count`、`disqualification_s1_count`、`disqualification_s2_count`、`flying_count`、`late_l0_count`、`late_l1_count`、`absence_k0_count`、`absence_k1_count` を保持する。
+
+## 30　`racer_lane_stats`（追加案）
+
+艇番別成績と艇番別進入コースを枠番で結合。区分キー `lane_number TINYINT UNSIGNED` 必須、CHECK 1〜6。出走・連対と優出・優勝に、進入別件数 `course_1_count`、`course_2_count`、`course_3_count`、`course_4_count`、`course_5_count`、`course_6_count`、`other_course_count` を追加する。
+
+## 31　`racer_course_stats`（追加案）
+
+コース別成績。区分キー `course_number TINYINT UNSIGNED` 必須、CHECK 1〜6。出走・連対とスタートに、2着数 `second_count`、3着数 `third_count` を追加する。旧版のコース別成績パーサーでは2・3着数を読んでいないため、実数の表示がなければNULLとし、丸められた率から逆算しない。
+
+## 32　`racer_course_winning_methods`（追加案）
+
+コース別決まり手。区分キーは31と同型の `course_number` と `winning_method VARCHAR(24)`（ともに必須）。選手・取得ID・コースの3列で31も参照する。逃げ、差し、まくり、まくり差し、抜き、恵まれを順に escape / sashi / makuri / makuri_sashi / nuki / megumare に対応させる。勝数 `win_count`、対出走数の勝率 `win_rate`、対1着数の構成率 `composition_rate` を保存。比率は100倍後に小数第3位まで四捨五入し、分母0ならNULL。
+
+## 33　`racer_venue_stats`（追加案）
+
+場別成績。区分キー `stadium_number TINYINT UNSIGNED` 必須、02へのFK。場名の「びわ湖」「琵琶湖」を「びわこ」に統一する。出走・連対、優出・優勝、節・勝率、スタートのうち平均STを保存する。平均ST順はこの表の対象外。
+
+## 34　`meeting_versions`（追加案）
+
+公式日程・racelistの節名、グレード、開催期間、夜間開催の公表履歴。PKは `(meeting_id, fetch_id)`、各 BIGINT UNSIGNED 必須で04・01へのFK。04と同型の `end_date`、`title`、`grade_number`、`meeting_type`、09追加案と同型の `grade_label`、`is_night`、`night_basis` はすべて任意。初日は04の固定キーを使う。節が特定できるまで07のmeeting_idはNULLとし、当時の節情報は公開済みの34から選ぶ。日別の夜間判定は09で保持し、1日の判定だけで節全体を確定しない。
+
+## 35　`collection_attempts`（追加案）
+
+旧取得ログと選手成績の失敗記録を集約する。HTTP応答がない失敗も記録し、観測のロールバック後も残す。PKは `id BIGINT UNSIGNED AUTO_INCREMENT`。再試行は別行。状態は観測の公開可否を決める根拠に使わない。
+
+| 列 | 型・NULL制約 | 内容 |
+|---|---|---|
+| `source_kind`、`target`、`status` | VARCHAR(32)、VARCHAR(128)、VARCHAR(24) 必須 | 取得元、処理対象、pending / success / no_event / failed / skipped |
+| `target_date`、`stadium_number`、`race_number`、`racer_number` | DATE、TINYINT UNSIGNED、TINYINT UNSIGNED、SMALLINT UNSIGNED 任意 | 開催日または月次基準日、場・R・登録番号。未登録の対象も記録 |
+| `fetch_id`、`source_url` | BIGINT UNSIGNED（01へのFK）、TEXT 任意 | 取得ID、試行URL。本文パス・ハッシュ・受信時刻は01から参照 |
+| `started_at_utc`、`finished_at_utc` | DATETIME(6) 開始必須、終了任意 | 試行の実時刻 |
+| `http_status`、`response_size_bytes`、`error_message` | SMALLINT UNSIGNED、BIGINT UNSIGNED、TEXT 任意 | HTTPコード、圧縮前バイト数、秘密情報を除いた失敗理由 |
+
 ## 取り込みと予測時点の再現
 
 1. クローラーは取得単位で原文を圧縮保存し、source_fetchesに記録する。1回の日別API取得に含まれる全レースは同じfetch_idを参照する。過去ファイルを初めて取得した場合、取得時刻には実際の受信時刻を使う。
@@ -593,4 +717,8 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。Pythonから取り込む新規スキー
 - レース結果は同着時に同じ賭式の複数明細を保持する。結果・着順・払戻は同じ版として再収集する。返還艇と不成立のラベルを確認して精算する。
 - 潮位実測は対象時刻と利用可能時刻の双方が予測以前であることを確認する。LLMの解析結果は入力発言の利用可能時刻と解析完了時刻の双方を確認する。
 
-対応する boatrace_schema.sql は新規の空スキーマ向け。実行先は接続時に選択する。テーブル削除やデータ移行は含まない。
+## 既存DBへの適用順
+
+1. 新規用 `schema/boatrace.sql` と既存用 `schema/migrations/` の差分を同時に実装する。既存の01〜26と公開時刻を保持し、Phase 4で02・09〜16の追加列と35、Phase 5で17の追加列と27、Phase 6で34・28〜33を親から順に追加する。17の既存行は01で確認できた画面だけpage_kindを設定し、予定時刻は捏造しない。
+2. 旧行の意味を変えず、APIの既存キー・18の参照制約と新列の読書きを専用MySQLで検証する。移行前後で件数、孤立行、重複、過去の予測時点での抽出結果を比較する。旧DBから移す場合も原文の出所と時刻が不明な行は検証資料に限る。
+3. 新規取得元は読取側の取得元別選択と事前入力の除外条件を導入してから公開する。切り戻し時は新規ジョブを止め、既存API系列だけを参照する。旧版の観測や追加列を削除しない。
