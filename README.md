@@ -1,6 +1,6 @@
 # boatrace_crawler
 
-Boatrace Open API の日別 JSON を取得するクローラーです。原文の gzip 保存、共有 MySQL への取得履歴の登録、正規化データを公開するためのトランザクション処理を備えています。
+Boatrace Open API の日別 JSON と全国公式サイトの3連単オッズを取得・解析するクローラーです。原文の gzip 保存、共有 MySQL への取得履歴の登録、正規化データを公開するためのトランザクション処理を備えています。
 
 ## 初回設定
 
@@ -41,7 +41,36 @@ docker compose run --rm -T crawler python crawler.py --output /app/data/raw/open
 
 `HOST_DATA_DIR=./data` の設定では、原文 gzip はホストの `data/raw/open_api/YYYY-MM-DD/` に保存されます。
 
-DB 連携時に利用する `fetch-raw` は gzip と `source_fetches` の取得履歴を保存します。原文パスは `RAW_DATA_DIR` からの相対パスで、同日・同内容の再取得も個別の履歴に記録します。正規化前の `available_at_utc` は NULL です。接続や登録に失敗しても、保存済みの原文は残ります。日別 JSON の正規化・取り込み CLI は手順書の Phase 3 です。
+DB 連携時に利用する `fetch-raw` は gzip と `source_fetches` の取得履歴を保存します。原文パスは `RAW_DATA_DIR` からの相対パスで、同日・同内容の再取得も個別の履歴に記録します。正規化前の `available_at_utc` は NULL です。接続や登録に失敗しても、保存済みの原文は残ります。未公開分は `import-raw` で取り込めます。
+
+## DBを使わずに取得・解析する
+
+`inspect-api` は場別にレース・枠・展示・気象・結果・払戻の件数を表示します。気象は展示時と本番を別々に数えます。`inspect-odds` は1レースの3連単の組番数、数値のある件数、締切時表示、更新日時を表示します。場番号の既定値は大村（24）です。
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-api --date 2026-09-10
+docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-odds --date 2026-09-10 --stadium 24 --race 3
+```
+
+日付を省略するとJST当日を対象にし、APIは `today.json` を使用します。取得時は解析前に `RAW_DATA_DIR/{open_api,odds3t}/YYYY-MM-DD/` へ原文 gzip と取得情報（`*.meta.json`）を保存します。取得情報にはURL、UTC受信時刻、原文の相対パス、圧縮前のSHA-256が含まれます。両コマンドともDBへの書き込みはありません。
+
+- `--print-json` を追加すると、正規化した明細を標準出力に表示します。小数は精度を保つため文字列で出力します。
+- `--file` に保存済み原文のパスを指定すると通信せず再解析します。JSON・HTMLとそれぞれのgzipに対応します。過去分は開催日も指定してください。Composeではコンテナ内のパスを使います。
+- オッズは6艇分の表で120通りを検証し、欠場などは元表示を残して倍率を `null` にします。対象レースが一致しない場合や表が欠けている場合はエラーで終了します。過去日の締切時オッズは締切前の観測に使用できません。
+
+## 日別データのDB取り込み（Phase 3.4）
+
+初期化済みのスキーマに24場を登録してから実行します。`seed-stadiums` は既存の場情報を保持します。開発用 `boatrace` の対象期間は [AGENTS.md](AGENTS.md#db変更と運用) を確認してください。
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli seed-stadiums
+docker compose run --rm -T crawler python -m boatrace_crawler.cli open-api --date 2026-12-17
+docker compose run --rm -T crawler python -m boatrace_crawler.cli import-raw --date 2026-12-17
+```
+
+`open-api` は日付省略時に `today.json` を取得します。`import-raw` は通信せず、指定日（既定はJST当日）の `source_fetches` または `*.json.meta.json` に対応する原文を使います。旧 `crawler.py` が保存した取得情報のないファイルは解析専用です。
+
+同日の取り込みはMySQLの名前付きロックで直列化します。取得履歴を先に登録し、受信時刻と取得IDの昇順で、1ファイルずつ変更のあった観測と公開時刻を確定します。払戻の訂正は結果一式を再保存します。解析・保存エラー時は後続の公開を止めます。原因を解消して同日の `import-raw` を再実行してください。後続が公開済みの場合は遅延投入を拒否します。過去日の確定版は実際に公開した時刻以降のみ利用可能です。
 
 ## MySQL スキーマ
 
@@ -64,3 +93,10 @@ uv run pytest
 ```
 
 MySQL 統合テストには、初期化済みの専用スキーマ `boatrace_phase2_test` が必要です。そのスキーマへの接続を設定してから `BOATRACE_TEST_MYSQL=1 uv run pytest tests/test_publication.py` で実行します。
+
+Phase 3.4 の統合テストは、空の専用スキーマ `boatrace_phase34_test` を作成してから以下を実行します。DBホスト・ポートと認証情報はテスト用の接続先に合わせてください。初期化は初回のみです。
+
+```sh
+DB_NAME=boatrace_phase34_test uv run python init_db.py schema/boatrace.sql
+DB_NAME=boatrace_phase34_test BOATRACE_TEST_MYSQL=1 uv run pytest
+```

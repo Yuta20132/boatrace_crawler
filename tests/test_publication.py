@@ -22,7 +22,9 @@ from boatrace_crawler.storage.raw_storage import read_raw, save_raw
 class PublicationTest(unittest.TestCase):
     def test_parallel_registration_and_publication_rollback(self):
         settings = DatabaseSettings()
-        self.assertEqual(settings.db_name, "boatrace_phase2_test")
+        self.assertIn(
+            settings.db_name, {"boatrace_phase2_test", "boatrace_phase34_test"}
+        )
         engine = make_engine(settings)
         self.addCleanup(engine.dispose)
         sessions = make_sessions(engine)
