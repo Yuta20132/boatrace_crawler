@@ -22,14 +22,26 @@ docker compose run --rm crawler python -m boatrace_crawler.cli db-check
 
 ## 原文の取得
 
+Phase 3 のデータ取得は Docker Compose で実行します。`crawler.py` は日付省略時に `today.json` を取得し、原文を gzip に保存します。`--print-json` で整形した JSON を標準出力に、保存先を標準エラーに出します。以下の操作に DB 接続は不要です。
+
 ```sh
-docker compose run --rm crawler python crawler.py --date 2026-12-08
-docker compose run --rm crawler python -m boatrace_crawler.cli fetch-raw --date 2026-12-08
+docker compose build crawler
+docker compose run --rm -T crawler python crawler.py --output /app/data/raw/open_api --print-json
+
+# 日付指定で取得する場合
+# docker compose run --rm -T crawler python crawler.py --date 2026-12-08 --output /app/data/raw/open_api --print-json
 ```
 
-`crawler.py` は保存先を `--output` で指定でき、既定では `RAW_DATA_DIR/open_api` 以下に保存します。日付省略時は日本時間の当日分を取得します。従来どおり JSON の構造を確認し、ファイル保存のみを行います。`docker compose run --rm crawler` でも実行できます。
+JSON をファイルとして確認する場合は、次のように実行します。`-T` は疑似端末を無効にするオプションです。`>` の出力先はホスト側に作成されます。
 
-`fetch-raw` は gzip と `source_fetches` の取得履歴を保存します。原文パスは `RAW_DATA_DIR` からの相対パスで、同日・同内容の再取得も個別の履歴に記録します。正規化前の `available_at_utc` は NULL です。接続や登録に失敗しても、保存済みの原文は残ります。日別 JSON の正規化・取り込み CLI は手順書の Phase 3 です。
+```sh
+mkdir -p data
+docker compose run --rm -T crawler python crawler.py --output /app/data/raw/open_api --print-json > data/today.json
+```
+
+`HOST_DATA_DIR=./data` の設定では、原文 gzip はホストの `data/raw/open_api/YYYY-MM-DD/` に保存されます。
+
+DB 連携時に利用する `fetch-raw` は gzip と `source_fetches` の取得履歴を保存します。原文パスは `RAW_DATA_DIR` からの相対パスで、同日・同内容の再取得も個別の履歴に記録します。正規化前の `available_at_utc` は NULL です。接続や登録に失敗しても、保存済みの原文は残ります。日別 JSON の正規化・取り込み CLI は手順書の Phase 3 です。
 
 ## MySQL スキーマ
 
