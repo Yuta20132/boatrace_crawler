@@ -172,17 +172,23 @@ flowchart TD
 
 ### 3.1 当日の原文を保存する（DB 接続不要）
 
-`crawler.py` に日付を渡さず実行すると `today.json` を取得する。受信した JSON は元のバイト列のまま gzip に保存する。ディレクトリは実行時の JST 日付、ファイル名は応答の取得時刻を UTC で表す。`--output` を指定すると、設定に依存せずローカルの保存先を選べる。
+リポジトリ直下から Docker Compose を使って実行する。`crawler.py` に日付を渡さず実行すると `today.json` を取得する。受信した JSON は元のバイト列のまま gzip に保存する。ディレクトリは実行時の JST 日付、ファイル名は応答の取得時刻を UTC で表す。`--output /app/data/raw/open_api` はコンテナ内の保存先で、`HOST_DATA_DIR=./data` ならホストの `data/raw/open_api/` に対応する。
 
 ```bash
-uv run python crawler.py --output data/raw/open_api --print-json
+docker compose build crawler
+docker compose run --rm -T crawler python crawler.py --output /app/data/raw/open_api --print-json
 
 # 日付指定で取得する場合の URL
 # https://boatraceopenapi.github.io/api/v1/{YYYY}/{YYYYMMDD}.json
-# uv run python crawler.py --date 2026-12-01 --output data/raw/open_api --print-json
+# docker compose run --rm -T crawler python crawler.py --date 2026-12-01 --output /app/data/raw/open_api --print-json
 ```
 
-`--print-json` を付けると、取得した JSON 全体を日本語が読める形に整形して標準出力に表示する。ファイルで確認したい場合は `> data/today.json` を末尾に付ける。原文 gzip の保存先は標準エラーに表示する。
+`--print-json` を付けると、取得した JSON 全体を日本語が読める形に整形して標準出力に表示する。原文 gzip の保存先は標準エラーに表示する。確認用 JSON をファイルに出力する場合は `-T` で疑似端末を無効にし、ホスト側の標準出力をリダイレクトする。
+
+```bash
+mkdir -p data
+docker compose run --rm -T crawler python crawler.py --output /app/data/raw/open_api --print-json > data/today.json
+```
 
 2026-12-17 の初回取得では、展開した JSON に13場・156レース・936枠があり、レースの `date` はすべて `2026-12-17` だった。展示と結果のオブジェクトが存在していても、各艇の展示 ST と本番 ST は全件未掲載だった。今後は展示が出た時点と結果が出た時点でも同じコマンドを実行し、同一レースで差分を確認できる原文を残す。
 
