@@ -1,8 +1,9 @@
 import gzip
 import hashlib
+import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile
@@ -65,3 +66,45 @@ def read_raw(root: Path, snapshot: RawSnapshot) -> bytes:
     if hashlib.sha256(body).digest() != snapshot.body_sha256:
         raise ValueError(f"原文の SHA-256 が一致しません ({snapshot.raw_path})。")
     return body
+
+
+def write_metadata(root: Path, snapshot: RawSnapshot) -> None:
+    path = (root / snapshot.raw_path).with_suffix(".meta.json")
+    values = {
+        **asdict(snapshot),
+        "fetched_at_utc": snapshot.fetched_at_utc.isoformat(),
+        "body_sha256": snapshot.body_sha256.hex(),
+    }
+    with NamedTemporaryFile(
+        dir=path.parent, mode="w", encoding="utf-8", delete=False
+    ) as tmp:
+        temp = Path(tmp.name)
+        try:
+            json.dump(values, tmp, indent=2)
+            tmp.close()
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def load_metadata(root: Path, path: Path) -> RawSnapshot:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        snapshot = RawSnapshot(
+            data["source_kind"],
+            data["source_url"],
+            datetime.fromisoformat(data["fetched_at_utc"]),
+            data["raw_path"],
+            bytes.fromhex(data["body_sha256"]),
+        )
+        expected = path.relative_to(root).as_posix().removesuffix(".meta.json") + ".gz"
+        if (
+            snapshot.raw_path != expected
+            or snapshot.source_kind != "open_api"
+            or len(snapshot.body_sha256) != 32
+            or snapshot.fetched_at_utc.utcoffset() is None
+        ):
+            raise ValueError
+    except (TypeError, ValueError, KeyError) as exc:
+        raise ValueError(f"取得情報が不正です {path}") from exc
+    return snapshot

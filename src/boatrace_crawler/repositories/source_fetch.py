@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import (
     Column,
@@ -71,3 +71,29 @@ def mark_published(session: Session, fetch_id: int, available_at: datetime) -> N
         .where(source_fetches.c.id == fetch_id)
         .values(available_at_utc=available_at)
     )
+
+
+def daily_fetches(session: Session, day: date) -> list[tuple[int, RawSnapshot, bool]]:
+    c = source_fetches.c
+    query = (
+        select(source_fetches)
+        .where(
+            c.source_kind == "open_api",
+            c.raw_path.startswith(f"open_api/{day}/", autoescape=True),
+        )
+        .order_by(c.fetched_at_utc, c.id)
+    )
+    return [
+        (
+            row.id,
+            RawSnapshot(
+                row.source_kind,
+                row.source_url,
+                row.fetched_at_utc.replace(tzinfo=UTC),
+                row.raw_path,
+                row.body_sha256,
+            ),
+            row.available_at_utc is not None,
+        )
+        for row in session.execute(query)
+    ]
