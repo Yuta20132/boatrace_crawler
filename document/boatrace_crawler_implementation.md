@@ -164,84 +164,92 @@ flowchart TD
 4. 原文1件に対してsource_fetchesを1行作成する。解析前にこの行を確定し、失敗時はavailable_at_utcをNULLのまま残す。HTTP失敗で本文を保存できない場合は実行ログに残す。
 5. 正規化した行の保存とavailable_at_utcの設定を同じトランザクションで確定する。同じ原文ファイルの再処理は元のfetch_idを使う。二重実行を防ぐため、保存先の相対パスを一意に識別できる制約または取込台帳を用意する。
 
-## Phase 3　Open APIの日別データを保存する
+## Phase 3　Open API の当日データを解析し、検証後に保存する
 
-[配信元](https://boatraceopenapi.github.io/)・[v1スキーマ](https://github.com/boatraceopenapi/api/blob/gh-pages/docs/v1/schema.md)・[コード一覧](https://github.com/boatraceopenapi/api/blob/gh-pages/docs/v1/codes.md)
+共有 MySQL の `boatrace.stadiums` には場番号1〜24と場名を登録済み。別の空スキーマで検証するときは、スキーマ作成後に `seed-stadiums` を実行する。Phase 3 の前半は、当日の原文取得、パーサー、オフラインでの照合まで進める。DB 連携はパーサーの完了条件を満たした後に着手する。
 
-```text
-https://boatraceopenapi.github.io/api/v1/{YYYY}/{YYYYMMDD}.json
-```
+[当日の JSON](https://boatraceopenapi.github.io/api/v1/today.json)・[v1 スキーマ](https://github.com/boatraceopenapi/api/blob/gh-pages/docs/v1/schema.md)・[コード表](https://github.com/boatraceopenapi/api/blob/gh-pages/docs/v1/codes.md)
 
-### 3.1 保存順序
+### 3.1 当日の原文を保存する（DB 接続不要）
 
-日別JSONから `programs.stadiums[S].races[N]` を順番に取り出し、以下ではこれをRと表す。Bは枠番号。キー文字列を整数化し、本文の開催日・場・レース番号と照合する。
-
-| 順 | テーブル | 入力 | 保存方法 |
-|---:|---|---|---|
-| 1 | stadiums | コード一覧 | 24場を初期登録 |
-| 2 | source_fetches | 取得URL・時刻・原文パス・ハッシュ | 取得ごとに1行 |
-| 3 | racers | R.racers[B].number、name。必要に応じて結果で補完 | 登録番号でUPSERT |
-| 4 | races | R.date、場番号、レース番号 | 3項目でUPSERT |
-| 5 | race_entries | race_id、枠番B | 複合キーでUPSERT |
-| 6 | race_programs | R.closed_at、title、grade_number等 | 変更時に追記 |
-| 7 | entry_programs | R.racers[B] | 変更時に追記 |
-| 8 | entry_previews | R.preview.racers[B] | 公開後、変更時に追記 |
-| 9 | race_weather | R.preview、R.result | previewとresultを区別して追記 |
-| 10 | race_results | R.result | 結果一式の更新時に追記 |
-| 11 | entry_results | R.result.racers[B] | 親の結果と同じ取得版で保存 |
-| 12 | payouts | R.result.payouts[賭式][添字] | 全要素を親と同じ取得版で保存 |
-
-開催節・機材世代の対応が確定するまでmeeting_id、motor_id、boat_idにはNULLを許容する。既存の選手マスタを過去の氏名や欠損で上書きしない。
-
-### 3.2 解析・更新処理
-
-```mermaid
-flowchart TD
-    R["日別JSONからレースを抽出"] --> P["出走表"]
-    R --> V["直前情報"]
-    R --> T["結果"]
-    P --> A["番組・選手・機材"]
-    V --> B["展示・直前気象"]
-    T --> C["着順・決まり手・本番気象"]
-    T --> D["払戻・返還"]
-```
-
-- 出走表の平均ST、展示ST、本番STは別々の列へ保存する。フライングの負数、出遅れや欠場のNULLを維持する。
-- 直前情報・結果が未公開の空ブロックは公開済みとして登録しない。中止・順延は原表記も残す。
-- 比較対象は取得IDや取得日時を除いた正規化済みの値。結果・着順・払戻は全体で比較し、払戻だけの訂正時も同じ版で一括保存する。
-- 同着で同じ賭式に複数の払戻がある場合は配列をすべて保存する。未掲載値は0に置換しない。
-
-### 3.3 実装するCLI
+`crawler.py` に日付を渡さず実行すると `today.json` を取得する。受信した JSON は元のバイト列のまま gzip に保存する。ディレクトリは実行時の JST 日付、ファイル名は応答の取得時刻を UTC で表す。`--output` を指定すると、設定に依存せずローカルの保存先を選べる。
 
 ```bash
-# 指定日の取得とDB保存
-docker compose run --rm crawler python -m boatrace_crawler.cli open-api --date 2026-12-01
+uv run python crawler.py --output data/raw/open_api --print-json
 
-# 当日分（JST）
-docker compose run --rm crawler python -m boatrace_crawler.cli open-api
-
-# 保存済みの同日ファイルを取得時刻順に再処理
-docker compose run --rm crawler python -m boatrace_crawler.cli import-raw --date 2026-12-01
+# 日付指定で取得する場合の URL
+# https://boatraceopenapi.github.io/api/v1/{YYYY}/{YYYYMMDD}.json
+# uv run python crawler.py --date 2026-12-01 --output data/raw/open_api --print-json
 ```
 
-### 3.4 最初のマイルストーンの完了条件
+`--print-json` を付けると、取得した JSON 全体を日本語が読める形に整形して標準出力に表示する。ファイルで確認したい場合は `> data/today.json` を末尾に付ける。原文 gzip の保存先は標準エラーに表示する。
 
-- [ ] 日別JSONを1回取得し、gzipから元の本文を復元できる。
-- [ ] 上記12表で原文に対応する行数と値を照合できる。
-- [ ] 同じファイルを2回取り込んでも行数が増えない。
-- [ ] 同じ内容の別時刻の取得では取得履歴だけが増える。
-- [ ] 展示前、展示後、結果確定後の順に再生して、それぞれの時点の情報を取得できる。
-- [ ] 欠場、中止、順延、フライング、同着、不成立、返還をテストできる。
-- [ ] 保存途中の例外で部分的なデータが公開されず、同じ原文から再開できる。
+2026-12-17 の初回取得では、展開した JSON に13場・156レース・936枠があり、レースの `date` はすべて `2026-12-17` だった。展示と結果のオブジェクトが存在していても、各艇の展示 ST と本番 ST は全件未掲載だった。今後は展示が出た時点と結果が出た時点でも同じコマンドを実行し、同一レースで差分を確認できる原文を残す。
 
-確認用SQL。レース数と枠数を日別・場別に集計し、原文と照合する。
+- gzip を展開し、`programs.stadiums` と各場の `races` がオブジェクトであることを確認する。
+- 場別のレース数、枠数、本文の開催日を集計する。毎回の件数は開催状況に応じて変わる。
+- 取得 URL、UTC の取得時刻、保存パス、展開した本文の SHA-256 を、後で DB 取り込みに使う標本ごとに記録する。最初の取得コマンドはこれらをそろえた台帳を作らないため、素性を確認できないファイルは解析用の標本として扱う。
+- 日付は保存先と本文を照合する。JST の日付境界などで食い違う原文も調査用に保持し、取り込み時に検出する。
+- 保存した全量データは Git 管理外に置く。テストには必要なレースと項目だけを切り出した小さな fixture を使う。
+
+**完了条件**　DB なしで取得から gzip 展開まで動き、本文の日付・場・レース・枠の件数を確認できる。
+
+### 3.2 出走表を型付きのデータに変換する
+
+1. `parsers/open_api/` に日別データの読み出しと出走表の変換を置く。サービス層からは展開した本文と対象日を渡し、パーサーは型付きのレース一覧を返す。
+2. `programs.stadiums[S].races[N]` をたどる。文字列キーの場番号・レース番号・枠番を整数にし、範囲（場1〜24、レース1〜12、枠1〜6）と本文にある対応項目を照合する。構造が壊れた場合は対象日・場・レース・項目が分かるエラーにする。
+3. (開催日、場番号、レース番号) をレースのキー、枠番をレース内の艇キー、登録番号を選手のキーとする。レースの締切・グレード・名称と、艇別の級別・平均 ST・勝率・モーター番号などを [SQL 定義](../schema/boatrace.sql) の型と単位にそろえる。締切は JST として読み、UTC に変換する。
+4. 未掲載は `None`、実際の数値 0 は 0 として扱う。中止・順延の原表記を残す。開催節や機材世代が未確定の場合は、番号を保持し、対応する ID は `None` とする。
+
+**完了条件**　小さな fixture で型・変換値・エラーをテストし、実データの場別レース数、枠数、締切時刻を原文と照合できる。
+
+### 3.3 展示・気象・結果・払戻を段階的に追加する
+
+| 工程 | 実装 | 確認する例 |
+|---|---|---|
+| 展示 | `preview.racers` を枠番で結合し、展示進入・展示 ST・展示タイムなどを変換する | 1号艇が展示2コースでも枠は1。負の ST、未掲載、交換部品の空配列を区別する |
+| 気象 | `preview` と `result` の気象をそれぞれ変換し、どちらの観測かを保持する | 無風などの 0 を保持し、全項目が未掲載のブロックから観測を生成しない |
+| 結果 | `result` から決まり手・備考・返還艇、枠別の実進入・本番 ST・着順コード・原表記を変換する | 実進入が展示進入と異なる艇、欠場、フライング、着順コード7以上、中止・順延 |
+| 払戻 | 賭式別の全要素を配列の順番で保持し、組番・金額・ラベルを変換する | 同着で同一賭式に複数件ある場合、金額が未掲載の不成立、返還、払戻だけの訂正 |
+
+未公開の判定には、ブロック内の観測値と明示された状態を使う。たとえば全艇の着順や本番 ST が未掲載で、決まり手・払戻・状態を示す値もない場合は結果を生成しない。一方、金額が `null` でも不成立ラベルがあれば保持する。判定条件を実データと fixture の両方で確認する。
+
+**完了条件**　展示前 → 展示後 → 結果確定後の入力で、各段階で利用できるデータをオフラインで再現できる。この時点で、場別件数・代表値・欠損の扱いが確認できたら DB 連携に進む。
+
+### 3.4 DB 取り込みを専用スキーマで実装する（後工程）
+
+| 順 | 対象 | 保存方法 |
+|---:|---|---|
+| 1 | `stadiums` | 初期登録された24場を参照する |
+| 2 | `source_fetches` | 取得単位で1行。登録済みの原文を再処理するときは元の `fetch_id` を使う |
+| 3 | `racers`、`races`、`race_entries` | 固定キーで照合・登録する。選手マスタへの過去の氏名や欠損による上書きを防ぐ |
+| 4 | `race_programs`、`entry_programs`、`entry_previews`、`race_weather` | 取得 ID・時刻を除いた正規化値を直前の観測と比較し、変わった単位を追記する |
+| 5 | `race_results`、`entry_results`、`payouts` | 結果一式を比較し、払戻だけが変わった場合も、親と全明細を同じ `fetch_id` で保存する |
+
+1. `import-raw` から既存の `read_raw` と `publish_fetch` を呼ぶ。取得履歴を先に確定し、観測行と `available_at_utc` は1ファイル単位の同じトランザクションで確定する。解析・保存に失敗したら原文と未公開の履歴を残す。
+2. 同日分は `fetched_at_utc, fetch_id` の昇順で直列に取り込む。途中で失敗した場合は後続の公開を止める。すでに後続が公開された日への遅延投入は、変更履歴を崩さない扱いが決まるまで専用の手順に回す。
+3. 既定の `open-api` を `today.json` の取得から同じ取り込みサービスへつなぐ。専用 MySQL スキーマで確認を終えた段階で、共有データへの投入に進む。
+
+```bash
+# DB 連携の実装・検証段階で使用するコマンド
+# docker compose run --rm crawler python -m boatrace_crawler.cli import-raw --date 2026-12-17
+# docker compose run --rm crawler python -m boatrace_crawler.cli open-api
+# docker compose run --rm crawler python -m boatrace_crawler.cli open-api --date 2026-12-01
+```
+
+- [ ] 原文に対応する場別レース数・枠数と、各観測表の代表値を照合できる。
+- [ ] 同じ原文を2回処理しても行数と公開時刻が変わらない。同じ内容を別の時刻に取得した場合は取得履歴だけが増える。
+- [ ] 保存途中の例外で部分公開が起きず、同じ原文から再開できる。
+- [ ] `available_at_utc <= 予測時刻` で絞り、観測単位ごとに `fetched_at_utc DESC, fetch_id DESC` で選ぶと、展示前・展示後・結果確定後の見え方を再現できる。事前予測から本番気象・本番 ST・結果・払戻を除外する。
+
+検証用 SQL で原文とレース数・枠数を照合する。
 
 ```sql
 SELECT r.race_date, r.stadium_number, COUNT(DISTINCT r.id) AS races_count,
        COUNT(e.entry_number) AS entries_count
 FROM races AS r
 LEFT JOIN race_entries AS e ON e.race_id = r.id
-WHERE r.race_date = '2026-12-01'
+WHERE r.race_date = '2026-12-17'
 GROUP BY r.race_date, r.stadium_number
 ORDER BY r.stadium_number;
 ```

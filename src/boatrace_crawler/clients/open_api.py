@@ -2,6 +2,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 SOURCE_KIND = "open_api"
+TODAY_URL = "https://boatraceopenapi.github.io/api/v1/today.json"
 
 
 def today_jst() -> date:
