@@ -111,9 +111,27 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-odds -
 - `collect-odds` の単一R・単一画面に `--metadata RAW_DATA_DIR/画面名/開催日/ファイル名.html.meta.json` を付けると、原文とハッシュを照合して再処理します。公開済みの取得IDや公開時刻は変わりません。
 - `repositories.odds.live_fetch` はタイムゾーン付きの予測時刻までに受信・公開済みで、取得時と予測時の両方の締切より前に利用できた発売中の取得IDを画面ごとに返します。明細は必ず `race_id` と `fetch_id` で結合してください。
 
+## 全国公式の補完と期別成績（Phase 6）
+
+Phase 5の既存DBはバックアップ後に [004_phase6.sql](schema/migrations/004_phase6.sql) を一度適用します。開催節履歴 `meeting_versions` を追加し、得点率は同一選手の複数区分を区別するため主キーに `stage_index` を追加します。旧行は0、新規は1始まりです。新規DBは初期化後に `seed-stadiums` を実行してください。
+
+```sh
+docker compose build crawler
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-official --date 2026-12-17 --stadium 24 --page meeting_schedule
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-official --date 2026-12-17 --stadium 24 --race 3 --page all
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-official --start-date 2026-12-15 --end-date 2026-12-17 --stadium 24 --page racelist
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-official --date 2026-12-17 --stadium 24 --unclassified-only
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-period --year 2026 --half 2
+```
+
+- `all` は出走表 `racelist`、直前 `beforeinfo`、結果 `raceresult` の3画面です。単独指定もできます。R省略時は1〜12R、未判定のみの場合は登録済みのレースが対象です。期間指定では成功済みの画面をスキップし、`--force` で再取得します。
+- 節単位はRを省略し、月間日程 `meeting_schedule` または初日の分かる出走表の登録後に、前検 `rankingmotor`、得点率 `pointrank`、告知 `information` を個別指定します。前検は取得済みの節をスキップします。欠場・帰郷は日付・R・登録番号を照合できる場合のみ反映します。風向は画像クラスを保持し、場別の方位が未確認なら相対風向はNULLです。
+- `collect-period` は適用年と前期1・後期2を指定します。LZHの展開にはmacOSのtarまたはLinuxのbsdtar（Docker同梱）が必要です。開催日のない期別資料は適用期で管理します。
+- どちらのコマンドも同じ対象を指定して `--metadata 原文の.meta.json` で単一画面・ファイルを再処理できます。取得IDと初回公開時刻を維持します。
+
 ## MySQL スキーマ
 
-MySQL 8.0.16 以降の空の専用スキーマに、DDL 権限のあるユーザーで [28 テーブルの定義](schema/boatrace.sql) を適用します。`init-db` は `crawler` と同じ接続設定を使います。対話実行で `DB_PASSWORD` が未設定の場合はパスワードを入力できます。
+MySQL 8.0.16 以降の空の専用スキーマに、DDL 権限のあるユーザーで [29 テーブルの定義](schema/boatrace.sql) を適用します。`init-db` は `crawler` と同じ接続設定を使います。対話実行で `DB_PASSWORD` が未設定の場合はパスワードを入力できます。
 
 ```sh
 docker compose run --build --rm init-db boatrace.sql
@@ -140,4 +158,10 @@ Phase 3.4〜5 の統合テストは、空の専用スキーマ `boatrace_phase34
 ```sh
 DB_NAME=boatrace_phase34_test uv run python init_db.py schema/boatrace.sql
 DB_NAME=boatrace_phase34_test BOATRACE_TEST_MYSQL=1 uv run pytest
+```
+
+Phase 6は専用スキーマ `boatrace_phase6_test` に現行DDLを適用し、24場を登録後に実行します。
+
+```sh
+DB_NAME=boatrace_phase6_test BOATRACE_TEST_MYSQL=1 uv run pytest tests/test_official.py
 ```

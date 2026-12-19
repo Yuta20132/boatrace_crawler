@@ -11,6 +11,7 @@ from sqlalchemy import inspect, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from boatrace_crawler.clients.base import HttpFetcher
+from boatrace_crawler.clients.official import MEETING_PAGES, RACE_PAGES
 from boatrace_crawler.clients.open_api import today_jst
 from boatrace_crawler.config import DatabaseSettings, RawSettings
 from boatrace_crawler.database import make_engine, make_sessions
@@ -25,6 +26,7 @@ from boatrace_crawler.services.collect_odds import collect_page
 from boatrace_crawler.services.collect_raw import collect_odds as fetch_odds
 from boatrace_crawler.services.collect_raw import collect_raw
 from boatrace_crawler.services.import_daily import check_day, collect_day, import_day
+from boatrace_crawler.services.official import collect_official_page, unclassified
 from boatrace_crawler.storage.raw_storage import read_raw, write_metadata
 
 HEADERS = {
@@ -443,6 +445,113 @@ def backfill_odds(
 ) -> None:
     """指定期間の登録済み全Rの締切時オッズを画面ごとに再開する。"""
     _odds_jobs(_day(start_date), _day(end_date), stadium, None, page, "closing", force)
+
+
+@app.command()
+def collect_official(
+    stadium: StadiumOption = 24,
+    race: RaceOption = None,
+    race_date: Annotated[str | None, typer.Option("--date")] = None,
+    page: str = "all",
+    start_date: str | None = None,
+    end_date: str | None = None,
+    unclassified_only: bool = False,
+    metadata: Path | None = None,
+    force: ForceOption = False,
+) -> None:
+    """全国公式の出走表・直前・結果（all）、または節別画面を収集する。"""
+    if bool(start_date) != bool(end_date) or (start_date and race_date):
+        raise typer.BadParameter("日付または開始・終了日の組を指定してください")
+    first, last = _day(start_date or race_date), _day(end_date or race_date)
+    if first > last or page not in (*RACE_PAGES, *MEETING_PAGES, "all"):
+        raise typer.BadParameter("期間または画面が不正です")
+    if unclassified_only:
+        if page not in ("all", "raceresult") or metadata:
+            raise typer.BadParameter("未判定のみの取得は結果専用です")
+        page = "raceresult"
+    if page in MEETING_PAGES and race:
+        raise typer.BadParameter("節別画面にR番号は不要です")
+    if metadata and (
+        first != last or page == "all" or (not race and page in RACE_PAGES)
+    ):
+        raise typer.BadParameter("原文は単一画面で指定してください")
+    pages = RACE_PAGES if page == "all" else (page,)
+    engine = make_engine(DatabaseSettings())
+    failed = False
+    try:
+        check_day(engine, first)
+        check_day(engine, last)
+        with httpx.Client(headers=HEADERS) as client:
+            fetcher = HttpFetcher(client)
+            for offset in range((last - first).days + 1):
+                day = first + timedelta(days=offset)
+                races = (
+                    unclassified(engine, day, stadium, race)
+                    if unclassified_only
+                    else [race]
+                    if race or page in MEETING_PAGES
+                    else range(1, 13)
+                )
+                for n in races:
+                    for source in pages:
+                        try:
+                            fid = collect_official_page(
+                                engine,
+                                RawSettings().raw_data_dir,
+                                fetcher,
+                                day,
+                                stadium,
+                                n,
+                                source,
+                                metadata=metadata,
+                                resume=not force
+                                and not unclassified_only
+                                and (bool(start_date) or source == "rankingmotor"),
+                            )
+                            typer.echo(
+                                f"{day} 場{stadium} R={n} {source} fetch_id={fid}"
+                            )
+                        except Exception as exc:
+                            failed = True
+                            typer.echo(
+                                f"{day} 場{stadium} R={n} {source} {type(exc).__name__} {str(exc) if type(exc) is ValueError else ''}",
+                                err=True,
+                            )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    finally:
+        engine.dispose()
+    if failed:
+        raise typer.Exit(1)
+
+
+@app.command()
+def collect_period(
+    year: Annotated[int, typer.Option(min=2000, max=2099)],
+    half: Annotated[int, typer.Option(min=1, max=2)],
+    metadata: Path | None = None,
+) -> None:
+    """全国公式のレーサー期別成績（前期1、後期2）を取得する。"""
+    engine = make_engine(DatabaseSettings())
+    try:
+        with httpx.Client(headers=HEADERS) as client:
+            fid = collect_official_page(
+                engine,
+                RawSettings().raw_data_dir,
+                HttpFetcher(client),
+                date(year, 1 if half == 1 else 7, 1),
+                None,
+                None,
+                "racer_period",
+                period=(year, half),
+                metadata=metadata,
+            )
+            typer.echo(f"{year}年{half}期 fetch_id={fid}")
+    except Exception as exc:
+        typer.echo(f"期別成績取得失敗 {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+    finally:
+        engine.dispose()
 
 
 if __name__ == "__main__":

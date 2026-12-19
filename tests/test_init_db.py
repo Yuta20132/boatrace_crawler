@@ -30,7 +30,7 @@ class InitDbSqlTest(unittest.TestCase):
         ):
             self.assertEqual(init_db.main(), 0)
 
-        self.assertEqual(sum(sql.startswith("CREATE TABLE") for sql in executed), 28)
+        self.assertEqual(sum(sql.startswith("CREATE TABLE") for sql in executed), 29)
         self.assertTrue(any("0459は45.9%'" in sql for sql in executed))
 
 

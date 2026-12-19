@@ -127,7 +127,7 @@ def _latest(
         f.available_at_utc.is_not(None),
     ]
     if cutoff is not None:
-        filters.append(f.available_at_utc <= cutoff)
+        filters.extend([f.available_at_utc <= cutoff, f.fetched_at_utc <= cutoff])
         if table.name == "race_weather":
             filters.append(table.c.phase == "preview")
     ranked = (
@@ -215,7 +215,14 @@ def _schema(session: Session) -> dict[str, Table]:
     return tables
 
 
-def save_daily(session: Session, day: date, races: list[Race], fetch_id: int) -> None:
+def save_daily(
+    session: Session,
+    day: date,
+    races: list[Race],
+    fetch_id: int,
+    *,
+    night_basis: str | None = None,
+) -> None:
     if set(session.scalars(text("SELECT stadium_number FROM stadiums"))) != set(
         range(1, 25)
     ):
@@ -254,12 +261,12 @@ def save_daily(session: Session, day: date, races: list[Race], fetch_id: int) ->
         [
             {"race_id": rid, "entry_number": e.entry_number}
             for rid, r in by_id.items()
-            for e in r.entries
+            for e in (r.entries or r.previews or (r.result.entries if r.result else []))
         ],
     )
     units = defaultdict(list)
     for rid, r in by_id.items():
-        if source == "results_v2":
+        if source in ("results_v2", "raceresult"):
             units["race_weather"].extend(
                 {"race_id": rid, **w.model_dump()} for w in r.weather
             )
@@ -274,7 +281,10 @@ def save_daily(session: Session, day: date, races: list[Race], fetch_id: int) ->
             program.update(is_night=None, night_basis=None)
         if program["closed_at_utc"] is not None:
             program["closed_at_utc"] = program["closed_at_utc"].replace(tzinfo=None)
-        units["race_programs"].append({"race_id": rid, **program})
+        if night_basis is not None:
+            program.update(is_night=True, night_basis=night_basis)
+        if source != "beforeinfo":
+            units["race_programs"].append({"race_id": rid, **program})
         for name, items in [
             ("entry_programs", r.entries),
             ("entry_previews", r.previews),
@@ -284,7 +294,11 @@ def save_daily(session: Session, day: date, races: list[Race], fetch_id: int) ->
                 values = item.model_dump()
                 if name == "entry_previews":
                     values["propeller_changed"] = (
-                        True if values["propeller_label"] == "新" else None
+                        True
+                        if values["propeller_label"] == "新"
+                        else False
+                        if source == "beforeinfo" and values["propeller_label"] is None
+                        else None
                     )
                     parts = values["parts"]
                     values["parts_changed_count"] = (
@@ -354,7 +368,11 @@ def pre_race_observations(
                     ):
                         continue
                 elif name == "race_programs":
-                    if current["closed_at_utc"] != row["closed_at_utc"]:
+                    if (
+                        current["closed_at_utc"] is not None
+                        and row["closed_at_utc"] is not None
+                        and current["closed_at_utc"] != row["closed_at_utc"]
+                    ):
                         continue
                 else:
                     continue

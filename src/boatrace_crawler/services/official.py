@@ -1,0 +1,157 @@
+import shutil
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+import httpx
+from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
+
+from boatrace_crawler.clients.base import HttpFetcher
+from boatrace_crawler.clients.official import BASE, official_url
+from boatrace_crawler.parsers.official import parse_official
+from boatrace_crawler.parsers.period import parse_period
+from boatrace_crawler.repositories.attempts import finish, start
+from boatrace_crawler.repositories.official import save_official, save_period
+from boatrace_crawler.services.import_daily import check_day
+from boatrace_crawler.services.locking import job_lock
+from boatrace_crawler.services.publication import publish_fetch, register_fetch
+from boatrace_crawler.storage.raw_storage import (
+    load_metadata,
+    read_raw,
+    save_raw,
+    write_metadata,
+)
+
+
+def unclassified(
+    engine: Engine, day: date, stadium: int, race: int | None
+) -> list[int]:
+    with engine.connect() as c:
+        return list(
+            c.scalars(
+                text("""SELECT r.race_number FROM races r WHERE race_date=:day AND stadium_number=:s AND (:r IS NULL OR race_number=:r)
+        AND NOT EXISTS(SELECT 1 FROM race_results rr JOIN source_fetches f ON rr.fetch_id=f.id WHERE rr.race_id=r.id AND f.available_at_utc IS NOT NULL AND rr.result_status IN ('finished','void','cancelled'))
+        ORDER BY r.race_number"""),
+                dict(day=day, s=stadium, r=race),
+            )
+        )
+
+
+def unpack(body: bytes) -> bytes:
+    tool = shutil.which("bsdtar") or (
+        "/usr/bin/tar" if sys.platform == "darwin" else None
+    )
+    if not tool:
+        raise ValueError("libarchive-tools が必要です")
+    if body[2:5] != b"-lh":
+        raise ValueError("期別成績のLZH形式が不正です")
+    return subprocess.run(
+        [tool, "-xOf", "-"], input=body, capture_output=True, check=True, timeout=30
+    ).stdout
+
+
+def collect_official_page(
+    engine: Engine,
+    root: Path,
+    fetcher: HttpFetcher,
+    day: date,
+    stadium: int | None,
+    race: int | None,
+    page: str,
+    *,
+    metadata: Path | None = None,
+    resume: bool = False,
+    period: tuple[int, int] | None = None,
+) -> int:
+    if period:
+        year, half = period
+        if page != "racer_period" or half not in (1, 2) or not 2000 <= year <= 2099:
+            raise ValueError("適用期が不正です")
+        code = f"{(year - (half == 1)) % 100:02d}" + ("10" if half == 1 else "04")
+        url = f"{BASE}/static_extra/pc_static/download/data/kibetsu/fan{code}.lzh"
+    else:
+        check_day(engine, day)
+        url = official_url(day, stadium, race, page)
+    target = f"{page}:{stadium}:{race}"
+    with job_lock(
+        engine, f"official:{engine.url.database}:{day}:{stadium}"
+    ) as sessions:
+        with sessions.begin() as session:
+            params = dict(page=page, target=target, day=day, s=stadium, r=race)
+            if resume and not metadata:
+                existing = session.scalar(
+                    text(
+                        """SELECT a.fetch_id FROM collection_attempts a JOIN source_fetches f ON a.fetch_id=f.id WHERE a.target=:target AND a.target_date=:day AND a.source_kind=:page AND a.status='success' AND f.available_at_utc IS NOT NULL LIMIT 1"""
+                    ),
+                    params,
+                )
+                if existing:
+                    return existing
+                if page == "rankingmotor":
+                    existing = session.scalar(
+                        text(
+                            """SELECT p.fetch_id FROM pre_inspections p JOIN meetings m ON m.id=p.meeting_id JOIN source_fetches f ON f.id=p.fetch_id WHERE m.stadium_number=:s AND :day BETWEEN m.start_date AND m.end_date AND f.available_at_utc IS NOT NULL LIMIT 1"""
+                        ),
+                        params,
+                    )
+                    if existing:
+                        return existing
+            attempt = start(session, page, day, target, url)
+            session.execute(
+                text(
+                    "UPDATE collection_attempts SET stadium_number=:s,race_number=:r WHERE id=:a"
+                ),
+                params | dict(a=attempt),
+            )
+        fid = http = size = None
+        try:
+            if metadata:
+                raw = load_metadata(root, metadata, page)
+                if raw.source_url != url or Path(raw.raw_path).parts[1] != str(day):
+                    raise ValueError("取得URLまたは対象日が一致しません")
+            else:
+                raw = save_raw(
+                    root, page, day, fetcher.get(url), "lzh" if period else "html"
+                )
+                http = 200
+                write_metadata(root, raw)
+            fid = register_fetch(sessions, raw)
+            body = read_raw(root, raw)
+            size = len(body)
+            status = "success"
+
+            def save(session: Session) -> None:
+                nonlocal status
+                if period:
+                    save_period(session, parse_period(unpack(body), *period), fid)
+                else:
+                    obs = parse_official(body, day, stadium, race, page)
+                    if (page == "raceresult" and not obs.race.result) or (
+                        page == "beforeinfo" and not obs.race.previews
+                    ):
+                        status = "no_event"
+                    if obs.start and page in ("racelist", "meeting_schedule"):
+                        check_day(engine, obs.start)
+                    save_official(session, day, stadium, page, obs, fid)
+
+            if not publish_fetch(sessions, fid, save):
+                status = "skipped"
+        except Exception as exc:
+            if isinstance(exc, httpx.HTTPStatusError):
+                http = exc.response.status_code
+            with sessions.begin() as session:
+                finish(
+                    session,
+                    attempt,
+                    "failed",
+                    fid=fid,
+                    http=http,
+                    size=size,
+                    error=type(exc).__name__,
+                )
+            raise
+        with sessions.begin() as session:
+            finish(session, attempt, status, fid=fid, http=http, size=size)
+        return fid
