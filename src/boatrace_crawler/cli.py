@@ -25,6 +25,9 @@ from boatrace_crawler.services.backfill import plan
 from boatrace_crawler.services.collect_odds import collect_page
 from boatrace_crawler.services.collect_raw import collect_odds as fetch_odds
 from boatrace_crawler.services.collect_raw import collect_raw
+from boatrace_crawler.services.equipment import (
+    collect_equipment as collect_omura_equipment,
+)
 from boatrace_crawler.services.import_daily import check_day, collect_day, import_day
 from boatrace_crawler.services.official import collect_official_page, unclassified
 from boatrace_crawler.storage.raw_storage import read_raw, write_metadata
@@ -658,6 +661,34 @@ def backfill_stadium(
     _stadium_jobs(
         _day(start_date), _day(end_date), stadium, race, page, None, True, force
     )
+
+
+@app.command()
+def collect_equipment(
+    start_date: Annotated[str, typer.Option(help="一斉交換の節初日 YYYY-MM-DD")],
+    stadium: StadiumOption = 24,
+    metadata: Annotated[
+        list[Path] | None, typer.Option(help="展望・モーター・ボートの順に3回指定")
+    ] = None,
+) -> None:
+    """大村の交換告知と機材成績表を照合して使用世代を登録する。"""
+    if stadium != 24:
+        raise typer.BadParameter("機材世代の取得は大村（24）のみです")
+    day = _day(start_date)
+    engine = make_engine(DatabaseSettings())
+    try:
+        with httpx.Client(headers=HEADERS) as client:
+            ids = collect_omura_equipment(
+                engine, RawSettings().raw_data_dir, HttpFetcher(client), day, metadata
+            )
+        typer.echo(f"{day} 大村 機材 fetch_id={ids}")
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    except Exception as exc:
+        typer.echo(f"{day} 大村 機材取得失敗 {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+    finally:
+        engine.dispose()
 
 
 if __name__ == "__main__":

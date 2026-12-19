@@ -37,3 +37,12 @@ def omura_url(day: date, stadium: int, race: int | None, page: str) -> str:
         if page == "omura_race" and race and 1 <= race <= 12:
             return f"{base}/sp/syussou/?day={day:%Y%m%d}&race={race:02d}"
     raise ValueError("大村の対象画面またはR番号が不正です")
+
+
+def equipment_urls(start: date) -> dict[str, str]:
+    base = "https://omurakyotei.jp"
+    return {
+        "omura_notice": f"{base}/tenbou_d.php?date={start:%Y%m%d}",
+        "omura_motor": f"{base}/data/motor.php",
+        "omura_boat": f"{base}/data/boat.php",
+    }

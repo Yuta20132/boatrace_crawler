@@ -4,7 +4,7 @@
 
 - [DB設計書](../schema_document/boatrace_db_design.md)の01〜27・34・35は[現行DDL](../schema/boatrace.sql)に対応する。02・09〜16の追加列と35は[差分SQL](../schema/migrations/002_phase4.sql)にも反映済み。17の追加列と27は[Phase 5差分](../schema/migrations/003_phase5.sql)に反映済み。24の区分と34は[Phase 6差分](../schema/migrations/004_phase6.sql)に反映済み。列・キーの正本はDB設計書とし、実装時に新規用DDLと既存DB用の差分SQLをそろえる。
 - Python 3.14、uv、Docker Compose、共有MySQLを使用する。開発はMac、定期実行はUbuntu Serverを想定する。[開発用DBの期間制限](../AGENTS.md#db変更と運用)に従い、ローカルの `boatrace` は開催日が2026-11-01〜2026-12-31のデータに限る。長期検証は別の専用環境で行う。
-- Phase 3.4までの `open-api`、`import-raw`、`seed-stadiums` は実装済み。Phase 5の `inspect-odds`、`collect-odds`、`backfill-odds` は全7賭式に対応。Phase 4の `backfill` と `import-raw --source` は[README](../README.md)を参照。Phase 6の `collect-official` と `collect-period` は実装済み。Phase 7.1〜7.3の大村は `collect-stadium` と `backfill-stadium` に対応。機材交換と他場は未実装。現状は `python -m boatrace_crawler.cli --help` で確認する。
+- Phase 3.4までの `open-api`、`import-raw`、`seed-stadiums` は実装済み。Phase 5の `inspect-odds`、`collect-odds`、`backfill-odds` は全7賭式に対応。Phase 4の `backfill` と `import-raw --source` は[README](../README.md)を参照。Phase 6の `collect-official` と `collect-period` は実装済み。Phase 7.1〜7.3の大村は `collect-stadium` と `backfill-stadium` に対応。Phase 7.4は大村の一斉交換を `collect-equipment` で取得する。他場は保留。現状は `python -m boatrace_crawler.cli --help` で確認する。
 
 ## 旧版の取得範囲と移行先
 
@@ -378,7 +378,7 @@ URL中のhdは開催日、jcdは2桁の場番号、rnoはレース番号。ペ�
 
 ## Phase 7　各場独自データの収集
 
-当面は大村（24）に限定し、[大村予想サイト](https://omurakyotei.jp/yosou/)と[全選手コメント](https://www.omurakyotei.jp/yosou/comment.php)を利用する。次は大村のモーター・ボートの交換履歴（Phase 7.4）を優先する。
+当面は大村（24）に限定し、[大村予想サイト](https://omurakyotei.jp/yosou/)と[全選手コメント](https://www.omurakyotei.jp/yosou/comment.php)を利用する。
 
 | 入力 | 保存先 | 解析時の注意 |
 |---|---|---|
@@ -391,9 +391,13 @@ URL中のhdは開催日、jcdは2桁の場番号、rnoはレース番号。ペ�
 
 HTMLはBeautifulSoupとlxmlで解析する。動的描画が必要なページにPlaywrightを導入する。各サイトの利用条件とアクセス間隔を確認し、同じページを複数の解析処理で共有する。
 
+### Phase 7.4　大村のモーター・ボート一斉交換
+
+[開催初日の展望](https://omurakyotei.jp/tenbou_d.php?date=20260524)の交換告知と、[モーター成績表](https://omurakyotei.jp/data/motor.php)・[ボート成績表](https://omurakyotei.jp/data/boat.php)の通算開始日を照合する。機番ごとの算出期間は使用期間に転用しない。[実行例と差分SQL](../README.md#大村の機材交換phase-74)を参照。
+
 ### Phase 7.5　他場への展開（保留）
 
-大村のPhase 7.4への対応後に、着手時期と対象場を改めて検討する。以下はその際の候補とする。
+他場への展開は保留し、着手時期と対象場を後日改めて検討する。以下はその際の候補とする。
 
 - 浜名湖・常滑・尼崎・下関・若松・芦屋は共通URL形式を利用し、列名と計測区間の差を場別に設定する。
 - 蒲郡・津の機力評価、三国・丸亀・唐津のコメントを追加する。

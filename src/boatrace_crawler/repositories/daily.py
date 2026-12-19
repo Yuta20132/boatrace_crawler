@@ -6,7 +6,9 @@ from sqlalchemy import JSON, MetaData, Table, func, select, text, tuple_
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session
 
+from boatrace_crawler.parsers.equipment import KINDS
 from boatrace_crawler.parsers.open_api.models import JST, Race
+from boatrace_crawler.repositories.equipment import generations
 from boatrace_crawler.repositories.source_fetch import source_fetches
 
 STADIUMS = "桐生 戸田 江戸川 平和島 多摩川 浜名湖 蒲郡 常滑 津 三国 びわこ 住之江 尼崎 鳴門 丸亀 児島 宮島 徳山 下関 若松 芦屋 福岡 唐津 大村".split()
@@ -265,6 +267,11 @@ def save_daily(
         ],
     )
     units = defaultdict(list)
+    equipment = (
+        generations(session, day)
+        if any(r.stadium_number == 24 and r.entries for r in races)
+        else {}
+    )
     for rid, r in by_id.items():
         if source in ("results_v2", "raceresult"):
             units["race_weather"].extend(
@@ -292,6 +299,11 @@ def save_daily(
         ]:
             for item in items:
                 values = item.model_dump()
+                if name == "entry_programs" and r.stadium_number == 24:
+                    for kind in KINDS:
+                        match = equipment.get((kind, values[f"{kind}_number"]))
+                        if match:
+                            values[f"{kind}_id"] = match[0]
                 if name == "entry_previews":
                     values["propeller_changed"] = (
                         True
@@ -316,7 +328,12 @@ def save_daily(
         changed = []
         for row in rows:
             previous = old.get(tuple(row[k] for k in keys))
-            if previous is None or any(previous[k] != v for k, v in row.items()):
+            # 機材世代の照合結果だけでは番組の改訂版を作らない。
+            if previous is None or any(
+                previous[k] != v
+                for k, v in row.items()
+                if k not in ("motor_id", "boat_id")
+            ):
                 changed.append({**row, "fetch_id": fetch_id})
         if changed:
             session.execute(tables[name].insert(), changed)
@@ -380,6 +397,22 @@ def pre_race_observations(
                     if current[field] is None and value is not None:
                         current[field] = value
                         current["field_fetch_ids"][field] = row["fetch_id"]
+        if name == "entry_programs" and selected:
+            # 番組取得後に判明した世代は、予測時点で公開済みの資料から再照合する。
+            day = session.scalar(
+                text("SELECT race_date FROM races WHERE id=:rid AND stadium_number=24"),
+                dict(rid=race_id),
+            )
+            if day:
+                equipment = generations(session, day, cutoff)
+                for row in selected.values():
+                    for kind in KINDS:
+                        field = f"{kind}_id"
+                        match = equipment.get((kind, row[f"{kind}_number"]))
+                        row[field] = match[0] if match else None
+                        row["field_fetch_ids"].pop(field, None)
+                        if match:
+                            row["field_fetch_ids"][field] = match[1]
         result[name] = list(selected.values())
     return result
 
