@@ -1,10 +1,15 @@
 import re
-from dataclasses import dataclass
 from datetime import date
 
 from boatrace_crawler.parsers.exhibition import Exhibition, cell_value, decimal_value
 from boatrace_crawler.parsers.omura import Comment, Rating
-from boatrace_crawler.parsers.stadium import motor_number, race_document, racer_number
+from boatrace_crawler.parsers.stadium import (
+    BeforeRating,
+    before_rating,
+    motor_number,
+    race_document,
+    racer_number,
+)
 
 
 def parse_exhibitions(body: bytes, day: date, race: int) -> list[Exhibition]:
@@ -62,16 +67,6 @@ def parse_exhibitions(body: bytes, day: date, race: int) -> list[Exhibition]:
     return rows
 
 
-@dataclass(frozen=True)
-class BeforeRating:
-    entry_number: int
-    racer_number: int
-    motor_rating: str | None
-    approach_rating: str | None
-    turn_rating: str | None
-    pit_exit_rating: str | None
-
-
 def _mark(value: str | None) -> str | None:
     if value in (None, "", "-", "--", "―", "欠場"):
         return None
@@ -115,11 +110,7 @@ def parse_ratings(
         n = int(lane.get_text(strip=True))
         racer = racer_number(group)
         if kind == 1:
-            cells = group.select("td")
-            if len(cells) != 8:
-                raise ValueError("直前気配の列数が不正です")
-            approach, turn, pit, overall = (_mark(cell_value(c)) for c in cells[3:7])
-            ratings.append(BeforeRating(n, racer, overall, approach, turn, pit))
+            ratings.append(before_rating(group, n, racer))
             continue
         motor = motor_number(group)
         if kind == 3:

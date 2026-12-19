@@ -5,8 +5,8 @@ from sqlalchemy import MetaData, Table, text
 from sqlalchemy.orm import Session
 
 from boatrace_crawler.parsers.exhibition import Exhibition
-from boatrace_crawler.parsers.hamanako import BeforeRating
 from boatrace_crawler.parsers.omura import Comment, Rating
+from boatrace_crawler.parsers.stadium import BeforeRating
 from boatrace_crawler.repositories.daily import _latest
 
 
@@ -49,7 +49,7 @@ def save_race(
             raise ValueError("番組と独自展示の登録番号が一致しません")
     for rating in ratings:
         racer, motor = expected.get(rating.entry_number, (None, None))
-        if stadium in (6, 8) and (
+        if stadium in (6, 8, 13) and (
             racer != rating.racer_number
             or (isinstance(rating, Rating) and motor != rating.motor_number)
         ):

@@ -16,6 +16,7 @@ from boatrace_crawler.clients.official import (
     stadium_url,
 )
 from boatrace_crawler.clients.tide import DATUM, TideKind, tide_url
+from boatrace_crawler.parsers.amagasaki import parse_amagasaki
 from boatrace_crawler.parsers.hamanako import parse_exhibitions, parse_ratings
 from boatrace_crawler.parsers.official import parse_official
 from boatrace_crawler.parsers.omura import parse_comments, parse_race
@@ -110,7 +111,8 @@ def collect_official_page(
                     datetime.combine(day + timedelta(days=1), time.min, JST)
                     .astimezone(UTC)
                     .replace(tzinfo=None)
-                    if page in ("omura_comments", "tokoname_comments")
+                    if page
+                    in ("omura_comments", "tokoname_comments", "amagasaki_comments")
                     else None
                 )
                 existing = session.scalar(
@@ -172,10 +174,9 @@ def collect_official_page(
                     )
                 elif period:
                     save_period(session, parse_period(unpack(body), *period), fid)
-                elif page.startswith("tokoname_"):
-                    ratings, exhibitions, comments = parse_tokoname(
-                        body, day, race, page
-                    )
+                elif page.startswith(("tokoname_", "amagasaki_")):
+                    parser = parse_amagasaki if stadium == 13 else parse_tokoname
+                    ratings, exhibitions, comments = parser(body, day, race, page)
                     save_race(
                         session,
                         day,
@@ -189,7 +190,7 @@ def collect_official_page(
                     )
                     if not (ratings or exhibitions or comments):
                         status = "no_event"
-                        print(f"{day} 常滑{race}R {page} 未掲載")
+                        print(f"{day} {STADIUMS[stadium - 1]}{race}R {page} 未掲載")
                 elif page in (
                     "hamanako_comments",
                     "hamanako_ratings",

@@ -97,6 +97,7 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
     prefix = {
         6: "ボートレース浜名湖 Official Site",
         8: "ボートレースとこなめ 公式サイト",
+        13: "ボートレース尼崎 Official Site",
     }[stadium]
     if stadium == 8 and kind == "motor":
         title = "モーターデータ"
