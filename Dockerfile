@@ -12,5 +12,6 @@ FROM base AS db-tools
 COPY init_db.py ./
 
 FROM base AS crawler
+RUN apt-get update && apt-get install -y --no-install-recommends libarchive-tools && rm -rf /var/lib/apt/lists/*
 COPY crawler.py ./
 CMD ["python", "crawler.py"]

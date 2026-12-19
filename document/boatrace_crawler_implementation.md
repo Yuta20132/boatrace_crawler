@@ -1,10 +1,10 @@
 # boatrace_crawler 実装手順書
 
-全国24場の日別データを取得し、原文とMySQLに保存する。予測時刻までに利用できた情報を再現しながら、[旧プロジェクト](https://github.com/Yuta20132/boatrace-fastapi)で収集していた番組、展示、結果、払戻、全7賭式のオッズ、選手通算成績を扱う。
+全国24場の日別データを取得し、原文とMySQLに保存する。予測時刻までに利用できた情報を再現しながら、[旧プロジェクト](https://github.com/Yuta20132/boatrace-fastapi)で収集していた番組、展示、結果、払戻、全7賭式のオッズ、公式期別成績を扱う。
 
-- [DB設計書](../schema_document/boatrace_db_design.md)の01〜27・35は[現行DDL](../schema/boatrace.sql)に対応する。02・09〜16の追加列と35は[差分SQL](../schema/migrations/002_phase4.sql)にも反映済み。17の追加列と27は[Phase 5差分](../schema/migrations/003_phase5.sql)に反映済み。28〜34は設計案。列・キーの正本はDB設計書とし、実装時に新規用DDLと既存DB用の差分SQLをそろえる。
+- [DB設計書](../schema_document/boatrace_db_design.md)の01〜27・34・35は[現行DDL](../schema/boatrace.sql)に対応する。02・09〜16の追加列と35は[差分SQL](../schema/migrations/002_phase4.sql)にも反映済み。17の追加列と27は[Phase 5差分](../schema/migrations/003_phase5.sql)に反映済み。24の区分と34は[Phase 6差分](../schema/migrations/004_phase6.sql)に反映済み。列・キーの正本はDB設計書とし、実装時に新規用DDLと既存DB用の差分SQLをそろえる。
 - Python 3.14、uv、Docker Compose、共有MySQLを使用する。開発はMac、定期実行はUbuntu Serverを想定する。[開発用DBの期間制限](../AGENTS.md#db変更と運用)に従い、ローカルの `boatrace` は開催日が2026-11-01〜2026-12-31のデータに限る。長期検証は別の専用環境で行う。
-- Phase 3.4までの `open-api`、`import-raw`、`seed-stadiums` は実装済み。Phase 5の `inspect-odds`、`collect-odds`、`backfill-odds` は全7賭式に対応。Phase 4の `backfill` と `import-raw --source` は[README](../README.md)を参照。以下のPhase 6以降の新コマンド・オプションは実装予定で、現状は `python -m boatrace_crawler.cli --help` で確認する。
+- Phase 3.4までの `open-api`、`import-raw`、`seed-stadiums` は実装済み。Phase 5の `inspect-odds`、`collect-odds`、`backfill-odds` は全7賭式に対応。Phase 4の `backfill` と `import-raw --source` は[README](../README.md)を参照。Phase 6の `collect-official` と `collect-period` は実装済み。以下のPhase 7以降の新コマンド・オプションは実装予定で、現状は `python -m boatrace_crawler.cli --help` で確認する。
 
 ## 旧版の取得範囲と移行先
 
@@ -17,7 +17,6 @@
 | collect-race / collect-day / backfill | Phase 6。racelistを1R・日・期間で収集 | 04、07〜10、13、34 |
 | collect-detail / collect-details-day / backfill-details / refresh-unclassified-results | Phase 6。直前と結果を個別再取得。状態未判定のレースも再検査 | 11〜16 |
 | collect-odds / collect-odds-day / backfill-odds / backfill-trifecta-odds | Phase 5。全国公式5画面と3連単単独、締切時・発売中を区別 | 17、18、27 |
-| scrape-racer-stats / parse-racer-stat-html | Phase 6。選手別の月次取得と保存済みHTMLの再解析 | 03、28〜33 |
 | 取得ログ、原文キャッシュ、若松の一括収集 | Phase 4・9。原文単位で追跡し、対象場のAPIと公式オッズを組み合わせる | 01、35と各観測表 |
 
 ## 進め方
@@ -29,7 +28,7 @@
 | 3 | Open APIから1日分を取得して保存 | S | 2〜3日 |
 | 4 | 日別・旧APIの一括取得と再開 | S | 要再見積り |
 | 5 | 全7賭式の締切時オッズと締切前の観測 | S | 要再見積り |
-| 6 | 全国公式の補完・選手通算成績 | A | 要再見積り |
+| 6 | 全国公式の補完・公式期別成績 | A | 実装済み |
 | 7 | 大村から各場の独自情報へ拡張 | S | 5〜10日以上 |
 | 8 | 潮位・コメント解析 | B | 2〜3日 |
 | 9 | 定期実行・監視・バックアップ | S | 1〜2日 |
@@ -42,7 +41,7 @@ flowchart TD
     B --> C["3 日別APIの保存"]
     C --> D["4 過去データ"]
     D --> E["5 全7賭式のオッズ"]
-    D --> F["6 全国公式情報・選手通算成績"]
+    D --> F["6 全国公式情報・公式期別成績"]
     F --> G["7 各場独自情報"]
     G --> H["8 潮位・コメント解析"]
     C --> I["9 定期実行・監視"]
@@ -342,11 +341,11 @@ flowchart TD
 
 **完了条件**　6艇全組発売の1Rで5画面・親5行、3連単120行、残り6賭式は20＋30＋15＋15＋6＋6＝92行、計212組。欠場時は掲載組番と発売状態で検査する。順序あり・なし、幅表示、同倍率の別時点、片方の表の解析失敗、1画面だけの復旧、同一原文の再処理をテストする。
 
-## Phase 6　全国公式サイトの補完と選手通算成績
+## Phase 6　全国公式サイトの補完と公式期別成績
 
 ### 6.1 全国公式HTMLからの直接取得
 
-予定CLI `collect-official --date 2026-12-17 --stadium 24 --race 3 --page all` を入口に、単一ページ、開催日全R、期間指定、結果未判定分のみの再取得に対応する。Phase 5と同じ日・場・Rの検証を行う。APIがない場合もracelistから固定キーを作れるようにする。
+CLI `collect-official --date 2026-12-17 --stadium 24 --race 3 --page all` を入口に、単一ページ、開催日全R、期間指定、結果未判定分のみの再取得に対応する。Phase 5と同じ日・場・Rの検証を行う。APIがない場合もracelistから固定キーを作れるようにする。
 
 | ページ | 表示欄・解析内容 | 保存先 |
 |---|---|---|
@@ -371,15 +370,7 @@ flowchart TD
 
 URL中のhdは開催日、jcdは2桁の場番号、rnoはレース番号。ページの表示日・場・R番号も照合する。前検は節単位で収集し、選手登録番号で結合する。期別成績の勝率は100、複勝率は10で割って格納する。
 
-### 6.3 艇国データバンクの通算成績
-
-1. 予定CLI `collect-racer-stats --registration-number 4320 --as-of 2026-11-30 --dry-run` で1選手を検証する。基準日の既定はJST前月末。登録番号省略時は03の選手を順に処理し、保存済みHTMLのオフライン解析も提供する。利用条件・提供状況を確認し、旧版同様に応答完了から3〜4秒以上空けて逐次取得する。403で同サイトの一括処理を止め、429はRetry-Afterを尊重する。
-2. DB設計書「データ源と表記」の通算成績URLと本文の登録番号を照合し、氏名・最終データ更新を解析する。グレード別成績と着順を29、艇番別成績と進入コースを30、コース別成績を31、同決まり手を32、場別成績を33に対応させる。7表は同じ取得IDで一括公開し、失敗は35に記録する。
-3. 月次の基準日と受信・公開時刻を分ける。前月末を指定しても後日取得した値を前月末の予測には使わない。予測時刻までに公開された28の親を選び、その版の明細だけを結合する。通算値を公式期別成績や対象レースの番組値に上書きしない。
-
-**完了条件**　1選手でグレード6区分、6枠、6コース、決まり手6種×6コース、24場を検証する。グレード総合を内訳と二重加算しない。枠別進入数、コース別決まり手勝数と1着数、表示1着率と計算値（旧版の許容差0.2ポイント）を照合する。分母0、未知の見出し、表欠落、番号違い、同月再取得、失敗後の再開をテストする。
-
-### 6.4 旧版との照合と完了判定
+### 6.3 旧版との照合と完了判定
 
 - 旧版と新版に同じ小さなJSON・HTMLを入力し、開催日・場・R・枠・登録番号、賭式と組番、選手成績の区分キーで突き合わせる。全7賭式の払戻とオッズは別々に確認する。件数だけでなく原表記、単位、範囲値、負のST、0・欠損・空配列を照合する。
 - 旧版との差を、項目欠落、変換誤り、出典の違い、意図した変更に分類する。締切時刻と実受信時刻の分離や結果側の選手情報を番組に逆流させない処理は、変更理由と期待値をテストに残す。
@@ -441,7 +432,7 @@ flowchart TD
 | 06:00〜23:59の毎分 | DBからオッズ・展示の取得対象を選定 |
 | 各レースの展示後 | 独自展示・直前情報。未公開時は締切まで再確認 |
 | 各レースの締切後 | 公式5画面の締切時オッズ、確定結果・払戻を確認。未公開分のみ再試行 |
-| 月1回 | 選手マスタと期別ファイルの更新確認、通算成績の月次取得 |
+| 月1回 | 選手マスタと期別ファイルの更新確認 |
 
 - systemdの作業ディレクトリはリポジトリ直下とし、非対話実行ではComposeのrunに `-T` を指定する。
 - 同じジョブの多重起動を防ぎ、実行日・対象場・R番号・取得件数・登録件数・所要時間・終了状態を記録する。
@@ -461,7 +452,6 @@ flowchart TD
 | 7 | `feature/backfill-races` | 失敗日から再開できる |
 | 8 | `feature/collect-odds` | 大村の3時点と全国公式5画面・全7賭式を保存できる |
 | 9 | `feature/collect-race-conditions` | 開催節・全国公式3ページ・走破タイム・人気順位を照合できる |
-| 9a | `feature/racer-stats` | 通算7表を1選手単位で公開・再処理できる |
 | 10 | `feature/collect-omura` | 大村の独自展示と評価を艇番で結合できる |
 | 11 | `feature/scheduled-crawling` | ミニPCで定期実行し再起動後に再開できる |
 | 12 | `feature/crawler-monitoring` | 欠損・更新停止・バックアップを確認できる |
