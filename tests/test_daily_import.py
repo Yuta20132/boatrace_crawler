@@ -59,6 +59,9 @@ def db():
                     {"d": d},
                 )
                 for table in [
+                    "other_odds",
+                    "trifecta_odds",
+                    "odds_snapshots",
                     "payouts",
                     "entry_results",
                     "race_results",

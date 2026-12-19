@@ -147,7 +147,7 @@ def test_invalid_input(body, field):
 
 def odds_page(label="締切時オッズ"):
     lanes = range(1, 7)
-    html = f'<p class="tab4_time">{label}</p><table><tr><th class="is-thColor2"><a href="odds3t?rno=2&jcd=24&hd=20260910">2R</a></th><th><a href="odds3t?rno=3&jcd=24&hd=20260910">3R</a></th></tr></table><table><tr>'
+    html = f'<p class="tab4_time">{label}</p><table><tr><th class="is-thColor2"><a href="odds3t?rno=2&jcd=24&hd=20260910">2R</a></th><th><a href="odds3t?rno=3&jcd=24&hd=20260910">3R</a></th></tr></table><h3>3連単オッズ</h3><table><tr>'
     rows = [""] * 20
     for first in lanes:
         html += f'<th>{first}</th><th colspan="2">選手</th>'

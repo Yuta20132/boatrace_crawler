@@ -1,6 +1,6 @@
 # boatrace_crawler
 
-Boatrace Open API の日別 JSON と全国公式サイトの3連単オッズを取得・解析するクローラーです。原文の gzip 保存、共有 MySQL への取得履歴の登録、正規化データを公開するためのトランザクション処理を備えています。
+Boatrace Open API の日別 JSON と全国公式サイトの全7賭式のオッズを取得・解析するクローラーです。原文の gzip 保存、共有 MySQL への取得履歴の登録、正規化データを公開するためのトランザクション処理を備えています。
 
 ## 初回設定
 
@@ -45,18 +45,18 @@ DB 連携時に利用する `fetch-raw` は gzip と `source_fetches` の取得�
 
 ## DBを使わずに取得・解析する
 
-`inspect-api` は場別にレース・枠・展示・気象・結果・払戻の件数を表示します。気象は展示時と本番を別々に数えます。`inspect-odds` は1レースの3連単の組番数、数値のある件数、締切時表示、更新日時を表示します。場番号の既定値は大村（24）です。
+`inspect-api` は場別にレース・枠・展示・気象・結果・払戻の件数を表示します。気象は展示時と本番を別々に数えます。`inspect-odds` は指定画面（既定は3連単）の組番数、数値のある件数、締切時表示、更新日時を表示します。場番号の既定値は大村（24）です。
 
 ```sh
 docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-api --date 2026-09-10
 docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-odds --date 2026-09-10 --stadium 24 --race 3
 ```
 
-日付を省略するとJST当日を対象にし、APIは `today.json` を使用します。取得時は解析前に `RAW_DATA_DIR/{open_api,odds3t}/YYYY-MM-DD/` へ原文 gzip と取得情報（`*.meta.json`）を保存します。取得情報にはURL、UTC受信時刻、原文の相対パス、圧縮前のSHA-256が含まれます。両コマンドともDBへの書き込みはありません。
+日付を省略するとJST当日を対象にし、APIは `today.json` を使用します。取得時は解析前に `RAW_DATA_DIR/{open_api,odds3t,odds3f,odds2tf,oddsk,oddstf}/YYYY-MM-DD/` へ原文 gzip と取得情報（`*.meta.json`）を保存します。取得情報にはURL、UTC受信時刻、原文の相対パス、圧縮前のSHA-256が含まれます。両コマンドともDBへの書き込みはありません。
 
 - `--print-json` を追加すると、正規化した明細を標準出力に表示します。小数は精度を保つため文字列で出力します。
 - `--file` に保存済み原文のパスを指定すると通信せず再解析します。JSON・HTMLとそれぞれのgzipに対応します。過去分は開催日も指定してください。Composeではコンテナ内のパスを使います。
-- オッズは6艇分の表で120通りを検証し、欠場などは元表示を残して倍率を `null` にします。対象レースが一致しない場合や表が欠けている場合はエラーで終了します。過去日の締切時オッズは締切前の観測に使用できません。
+- 3連単は6艇全組発売で120通りを検証し、欠場などは元表示を残して倍率を `null` にします。対象レースが一致しない場合や表が欠けている場合はエラーで終了します。過去日の締切時オッズは締切前の観測に使用できません。
 
 ## 日別データのDB取り込み（Phase 3.4）
 
@@ -95,9 +95,25 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli import-raw --d
 
 表示する件数は今回処理した原文の集計です。`stadium_days` は場数の日別合計、`preview_missing` は展示タイムがない枠の割合、`pending_results` は結果ブロック未掲載数、`missing_payouts` は結果があり払戻明細がないレース数です。未提供の指標は N/A です。過去版の取得日時を締切前に戻す処理はありません。
 
+## 全国公式オッズ（Phase 5）
+
+事前に対象日の番組を `open-api` または `backfill` で取り込みます。既存のPhase 4スキーマにはバックアップ後に [003_phase5.sql](schema/migrations/003_phase5.sql) を一度だけ適用してください。既存親は `odds3t`、予定・締切はNULLのままです。
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-odds --date 2026-12-17 --stadium 24 --race 3 --mode closing --page all
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-odds --start-date 2026-12-01 --end-date 2026-12-17 --stadium 24 --page odds3t
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-odds --stadium 24 --mode scheduled
+```
+
+- `--race` 省略で指定場の登録済み全R、日付省略でJST当日です。`closing` と期間取得は既定で全画面を対象に、締切時表示を確認して公開します。再実行時は公開済みの画面をスキップします。`--force` は別履歴を残します。
+- `scheduled` は毎分起動する単発コマンドです。番組も別途更新してください。最新の公開済み締切の10・5・1分前から各60秒間に取得を開始します。既定は大村の3連単です。`--page all` で5画面を順次取得します。締切変更前に取得した同じ残り分数の枠は再取得せず、過ぎた枠は補完しません。`live` は予定枠を消費せず手動で発売中の画面を記録します。
+- `--page` は `odds3t`（3連単）、`odds3f`（3連複）、`odds2tf`（2連単・2連複）、`oddsk`（拡連複）、`oddstf`（単勝・複勝）から選べます。1画面内の賭式は一括公開し、失敗時はほかの画面を処理して非ゼロで終了します。
+- `collect-odds` の単一R・単一画面に `--metadata RAW_DATA_DIR/画面名/開催日/ファイル名.html.meta.json` を付けると、原文とハッシュを照合して再処理します。公開済みの取得IDや公開時刻は変わりません。
+- `repositories.odds.live_fetch` はタイムゾーン付きの予測時刻までに受信・公開済みで、取得時と予測時の両方の締切より前に利用できた発売中の取得IDを画面ごとに返します。明細は必ず `race_id` と `fetch_id` で結合してください。
+
 ## MySQL スキーマ
 
-MySQL 8.0.16 以降の空の専用スキーマに、DDL 権限のあるユーザーで [27 テーブルの定義](schema/boatrace.sql) を適用します。`init-db` は `crawler` と同じ接続設定を使います。対話実行で `DB_PASSWORD` が未設定の場合はパスワードを入力できます。
+MySQL 8.0.16 以降の空の専用スキーマに、DDL 権限のあるユーザーで [28 テーブルの定義](schema/boatrace.sql) を適用します。`init-db` は `crawler` と同じ接続設定を使います。対話実行で `DB_PASSWORD` が未設定の場合はパスワードを入力できます。
 
 ```sh
 docker compose run --build --rm init-db boatrace.sql
@@ -119,7 +135,7 @@ uv run pytest
 
 MySQL 統合テストには、初期化済みの専用スキーマ `boatrace_phase2_test` が必要です。そのスキーマへの接続を設定してから `BOATRACE_TEST_MYSQL=1 uv run pytest tests/test_publication.py` で実行します。
 
-Phase 3.4・4 の統合テストは、空の専用スキーマ `boatrace_phase34_test` を作成してから以下を実行します。DBホスト・ポートと認証情報はテスト用の接続先に合わせてください。初期化は初回のみです。
+Phase 3.4〜5 の統合テストは、空の専用スキーマ `boatrace_phase34_test` を作成してから以下を実行します。DBホスト・ポートと認証情報はテスト用の接続先に合わせてください。初期化は初回のみです。
 
 ```sh
 DB_NAME=boatrace_phase34_test uv run python init_db.py schema/boatrace.sql

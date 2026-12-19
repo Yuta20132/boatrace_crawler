@@ -1,5 +1,5 @@
 # boatrace_crawler｜競艇予測用データベース設計書
-MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は01〜26・35の27表。02・09〜16の追加列と35は[Phase 4差分](../schema/migrations/002_phase4.sql)にも反映済み。17の追加列と27〜34の8表は[実装手順書](../document/boatrace_crawler_implementation.md)のPhase 5〜6で段階的に適用する設計で、適用後は35表となる。旧DBの行ID・更新時刻・集計済み最新値は引き継がない。
+MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は01〜27・35の28表。02・09〜16の追加列と35は[Phase 4差分](../schema/migrations/002_phase4.sql)にも反映済み。17の追加列と27は[Phase 5差分](../schema/migrations/003_phase5.sql)に反映済み。28〜34の7表は[実装手順書](../document/boatrace_crawler_implementation.md)のPhase 6で段階的に適用する設計で、適用後は35表となる。旧DBの行ID・更新時刻・集計済み最新値は引き継がない。
 
 ## 取得元と保存単位
 | 番号 | テーブル | 取得元コメント・1行の単位 |
@@ -20,7 +20,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 | 14 | `race_results` | Open APIのresult｜レース結果の各版 |
 | 15 | `entry_results` | Open APIのresult.racers｜艇別本番結果 |
 | 16 | `payouts` | Open APIのresult.payouts｜賭式ごとの払戻1件 |
-| 17 | `odds_snapshots` | 全国公式オッズ｜1画面の取得1回（現行は odds3t） |
+| 17 | `odds_snapshots` | 全国公式オッズ｜1画面の取得1回 |
 | 18 | `trifecta_odds` | 全国公式 odds3t｜1回の取得内の1組番 |
 | 19 | `original_exhibitions` | 各場公式の展示表（大村 OM・三国）｜枠別の独自計測 |
 | 20 | `entry_motor_ratings` | 大村公式 OM｜枠別の記者評価 |
@@ -395,7 +395,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 
 ## 17　`odds_snapshots`
 
-**テーブルコメント**　全国公式オッズ｜1画面の取得1回（現行は odds3t）
+**テーブルコメント**　全国公式オッズ｜1画面の取得1回
 
 `PRIMARY KEY (race_id, fetch_id)`  
 `FOREIGN KEY (fetch_id) REFERENCES source_fetches (id)`  
@@ -405,6 +405,9 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 |---|---|---|---|
 | `race_id` | BIGINT UNSIGNED | 必須 | ページまたはAPIの開催日・場・R番号で races.id を解決 |
 | `fetch_id` | BIGINT UNSIGNED | 必須 | この観測の取得時に発行した source_fetches.id |
+| `page_kind` | VARCHAR(16) | 必須 | 公式画面名。既存行は odds3t |
+| `scheduled_at_utc` | DATETIME(6) | 任意 | 締切から逆算した予定時刻。手動はNULL |
+| `deadline_at_utc` | DATETIME(6) | 任意 | 取得時の公開済み番組の締切予定 |
 | `source_updated_at_utc` | DATETIME(6) | 任意 | ODのオッズ更新時刻。開催日＋表示時刻をJSTとしてUTC化。表示がない場合はNULL |
 | `is_closing` | BOOLEAN | 任意 | ODで「締切時オッズ」を確認したら1、発売中を確認したら0、判別不能ならNULL |
 
@@ -605,7 +608,6 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 | 14 race_results | `result_status VARCHAR(24)`、`technique_label VARCHAR(32)` | 結果欄の finished / cancelled / void 等と決まり手原文。中止・不成立は表示に基づく |
 | 15 entry_results | `racer_name VARCHAR(80)`、`accident_info VARCHAR(64)`、`race_time_label VARCHAR(32)`、`race_time_sec DECIMAL(8,3)` | 結果側の氏名・事故区分・走破タイム原文と秒数。例 `1'48"5` → 108.500秒。着順原文はplace_label。事故等で計時なしは秒数NULL |
 | 16 payouts | `popularity SMALLINT UNSIGNED` | raceresult 払戻表の人気順位（1以上）。各的中組番と同じ行。未掲載・不成立はNULL、オッズから逆算しない |
-| 17 odds_snapshots | `page_kind VARCHAR(16)`、`scheduled_at_utc DATETIME(6)`、`deadline_at_utc DATETIME(6)` | 取得画面、ジョブ予定時刻、取得時点で確認した締切予定時刻。手動取得の予定時刻はNULL。旧版の締切基準の captured_at は実取得時刻に流用しない |
 
 ### 複数の取得元を読むときの規則
 
@@ -613,7 +615,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 - 予測時刻で公開済みに絞った後、取得元内で受信時刻・取得ID降順に選ぶ。番組はv1、racelist、v3の順、展示・展示気象はv1、beforeinfoの順。優先元の未掲載だけを同一レース・同一枠・同一選手の次候補で補い、採用した列の取得IDを返す。0、明示された解除、空配列を欠損扱いしない。選手交代や条件変更をまたいで古い値を混ぜない。
 - 結果はv1、raceresult、v2の順に検証済みの親を1件選び、15・16は必ず同じ `(race_id, fetch_id)` で読む。公式の走破タイム・人気は別の公式結果一式を参照し、枠・登録番号・着順、賭式・正規化組番・金額・ラベルの整合を確認できた場合のみ表示時に併記する。取得IDを両方返す。同着の配列添字だけで他版と結合しない。訂正・不一致は自動合成せず再取得対象とする。
 
-## 27　`other_odds`（追加案）
+## 27　`other_odds`
 
 **テーブルコメント**　全国公式オッズ｜3連単以外の1画面・1賭式・1組番
 
