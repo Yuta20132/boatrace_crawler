@@ -105,7 +105,9 @@ def _result(block: Object, lanes: set[int]) -> Result | None:
     return None
 
 
-def _race(row: Object, day: date, stadium: int, number: int) -> Race:
+def _race(
+    row: Object, day: date, stadium: int, number: int, *, source: str = "open_api"
+) -> Race:
     identity = {
         "date": day.isoformat(),
         "stadium_number": stadium,
@@ -123,6 +125,7 @@ def _race(row: Object, day: date, stadium: int, number: int) -> Race:
         block = _object(row[phase], phase)
         _check(block, identity, phase)
         observation = Weather.model_validate({**block, "phase": phase})
+        observation.derive_wind(source)
         if observation.model_dump(exclude={"phase"}, exclude_none=True):
             weather.append(observation)
         if phase == "preview":

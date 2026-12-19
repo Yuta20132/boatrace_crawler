@@ -208,7 +208,7 @@ CREATE TABLE `race_weather` (
   `water_temperature_c` DECIMAL(5,2) NULL COMMENT 'Open API R.{phase}.water_temperature。水温',
   `weather_label` VARCHAR(32) NULL COMMENT 'Open API preview/result.weather_number_source',
   `wind_direction_label` VARCHAR(64) NULL COMMENT 'Open API preview/result.wind_direction_number_source または公式風向画像',
-  `relative_wind_direction` VARCHAR(32) NULL COMMENT '風向と場別水面方位から相対風向へ変換',
+  `relative_wind_direction` VARCHAR(32) NULL COMMENT 'Open API v1風向コードまたは公式is-wind番号をスタートライン基準で分類',
   `wind_mapping_version` VARCHAR(32) NULL COMMENT '相対風向の変換表の版',
   PRIMARY KEY (race_id, phase, fetch_id),
   FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),

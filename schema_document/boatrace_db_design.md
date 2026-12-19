@@ -607,7 +607,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 | 10 entry_programs | `rank_label`、`branch_label`、`birthplace_label` 各 VARCHAR(32) | APIの各 number_source または出走表の級別・支部・出身地原表記。対応コードが未確定でも保持 |
 | 10 entry_programs | `national_first_percent`、`local_first_percent` 各 DECIMAL(6,3) | programs_v3の全国・当地top_1_percentが1着率と確認できた場合のみ使用（%）。勝率の点数と区別 |
 | 11 entry_previews | `propeller_changed BOOLEAN`、`parts_changed_count SMALLINT UNSIGNED` | 直前情報の交換表示・交換個数合計。部品名・コード・数量はparts、プロペラ原文はpropeller_label。確認済み交換なしは0 |
-| 12 race_weather | `weather_label VARCHAR(32)`、`wind_direction_label VARCHAR(64)`、`relative_wind_direction VARCHAR(32)`、`wind_mapping_version VARCHAR(32)` | 気象欄の天候と方位原文・画像クラス、場別の水面方位による相対風向と変換表の版。未検証の向きは変換しない |
+| 12 race_weather | `weather_label VARCHAR(32)`、`wind_direction_label VARCHAR(64)`、`relative_wind_direction VARCHAR(32)`、`wind_mapping_version VARCHAR(32)` | 気象欄の天候と方位原文・画像クラス、スタートライン基準の相対風向と変換表の版。未検証の向きは変換しない |
 | 13 race_conditions | `race_status VARCHAR(24)`、`status_label VARCHAR(64)` | 番組・公式告知の scheduled / postponed / cancelled 等と原表示。確定状態は14を参照。結果の欠損から中止を推定しない |
 | 14 race_results | `result_status VARCHAR(24)`、`technique_label VARCHAR(32)` | 結果欄の finished / cancelled / void 等と決まり手原文。中止・不成立は表示に基づく |
 | 15 entry_results | `racer_name VARCHAR(80)`、`accident_info VARCHAR(64)`、`race_time_label VARCHAR(32)`、`race_time_sec DECIMAL(8,3)` | 結果側の氏名・事故区分・走破タイム原文と秒数。例 `1'48"5` → 108.500秒。着順原文はplace_label。事故等で計時なしは秒数NULL |

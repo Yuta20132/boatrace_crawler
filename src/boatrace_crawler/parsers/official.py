@@ -236,30 +236,7 @@ def previews(table: Tag, courses: dict) -> list[Preview]:
     return rows
 
 
-class OfficialWeather(Weather):
-    relative_wind_direction: str | None = None
-    wind_mapping_version: str | None = None
-
-
-def relative_wind(stadium: int, label: str | None) -> str | None:
-    # 旧版0293661の多摩川の照合表と大村の水面方位。ほかの場へ流用しない。
-    if stadium not in (5, 24) or not label:
-        return None
-    n = int(label.removeprefix("is-wind"))
-    if n == 17:
-        return "無風"
-    if n in (1, 2, 16):
-        return "右横風"
-    if 3 <= n <= 7:
-        return "追い風"
-    if 8 <= n <= 10:
-        return "左横風"
-    if 11 <= n <= 15:
-        return "向い風"
-    return None
-
-
-def weather(soup: BeautifulSoup, phase: str, stadium: int) -> list[Weather]:
+def weather(soup: BeautifulSoup, phase: str) -> list[Weather]:
     data = {}
     for box in soup.select(".weather1_bodyUnit"):
         key = txt(box.select_one(".weather1_bodyUnitLabelTitle"))
@@ -282,15 +259,9 @@ def weather(soup: BeautifulSoup, phase: str, stadium: int) -> list[Weather]:
                 data[field] = number(v) if unit == "°C" else integer(v)
     if not any(v is not None for v in data.values()):
         return []
-    wind = relative_wind(stadium, data.get("wind_direction_number_source"))
-    return [
-        OfficialWeather(
-            phase=phase,
-            **data,
-            relative_wind_direction=wind,
-            wind_mapping_version=f"legacy-0293661-{stadium:02d}" if wind else None,
-        )
-    ]
+    observation = Weather(phase=phase, **data)
+    observation.derive_wind("beforeinfo" if phase == "preview" else "raceresult")
+    return [observation]
 
 
 def seconds(value: str) -> Decimal | None:
@@ -582,11 +553,11 @@ def parse_official(
     elif page == "beforeinfo":
         if "枠" in tables:
             r.previews = previews(tables["枠"], starts(soup))
-        r.weather = weather(soup, "preview", stadium)
+        r.weather = weather(soup, "preview")
     elif page == "raceresult":
         r.result = result(tables, starts(soup), status)
         if r.result:
-            r.weather = weather(soup, "result", stadium)
+            r.weather = weather(soup, "result")
     else:
         raise ValueError("画面が不明です")
     return obs
