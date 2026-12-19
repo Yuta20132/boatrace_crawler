@@ -25,6 +25,7 @@ from boatrace_crawler.parsers.period import parse_period
 from boatrace_crawler.parsers.shimonoseki import parse_shimonoseki
 from boatrace_crawler.parsers.tide import hourly_tides
 from boatrace_crawler.parsers.tokoname import parse_tokoname
+from boatrace_crawler.parsers.wakamatsu import parse_wakamatsu
 from boatrace_crawler.repositories.attempts import finish, start
 from boatrace_crawler.repositories.daily import STADIUMS
 from boatrace_crawler.repositories.external import save_tides
@@ -118,6 +119,7 @@ def collect_official_page(
                         "tokoname_comments",
                         "amagasaki_comments",
                         "shimonoseki_comments",
+                        "wakamatsu_ratings",
                     )
                     else None
                 )
@@ -180,11 +182,14 @@ def collect_official_page(
                     )
                 elif period:
                     save_period(session, parse_period(unpack(body), *period), fid)
-                elif page.startswith(("tokoname_", "amagasaki_", "shimonoseki_")):
+                elif page.startswith(
+                    ("tokoname_", "amagasaki_", "shimonoseki_", "wakamatsu_")
+                ):
                     parser = {
                         8: parse_tokoname,
                         13: parse_amagasaki,
                         19: parse_shimonoseki,
+                        20: parse_wakamatsu,
                     }[stadium]
                     ratings, exhibitions, comments = parser(body, day, race, page)
                     save_race(
