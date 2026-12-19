@@ -4,7 +4,7 @@
 
 - [DB設計書](../schema_document/boatrace_db_design.md)の01〜27・34・35は[現行DDL](../schema/boatrace.sql)に対応する。02・09〜16の追加列と35は[差分SQL](../schema/migrations/002_phase4.sql)にも反映済み。17の追加列と27は[Phase 5差分](../schema/migrations/003_phase5.sql)に反映済み。24の区分と34は[Phase 6差分](../schema/migrations/004_phase6.sql)に反映済み。列・キーの正本はDB設計書とし、実装時に新規用DDLと既存DB用の差分SQLをそろえる。
 - Python 3.14、uv、Docker Compose、共有MySQLを使用する。開発はMac、定期実行はUbuntu Serverを想定する。[開発用DBの期間制限](../AGENTS.md#db変更と運用)に従い、ローカルの `boatrace` は開催日が2026-11-01〜2026-12-31のデータに限る。長期検証は別の専用環境で行う。
-- Phase 3.4までの `open-api`、`import-raw`、`seed-stadiums` は実装済み。Phase 5の `inspect-odds`、`collect-odds`、`backfill-odds` は全7賭式に対応。Phase 4の `backfill` と `import-raw --source` は[README](../README.md)を参照。Phase 6の `collect-official` と `collect-period` は実装済み。Phase 7.1〜7.3の大村は `collect-stadium` と `backfill-stadium` に対応。Phase 7.4は大村の一斉交換を `collect-equipment` で取得する。他場は保留。現状は `python -m boatrace_crawler.cli --help` で確認する。
+- Phase 3.4までの `open-api`、`import-raw`、`seed-stadiums` は実装済み。Phase 5の `inspect-odds`、`collect-odds`、`backfill-odds` は全7賭式に対応。Phase 4の `backfill` と `import-raw --source` は[README](../README.md)を参照。Phase 6の `collect-official` と `collect-period` は実装済み。Phase 7.1〜7.3の大村は `collect-stadium` と `backfill-stadium` に対応。Phase 7.4は大村の一斉交換を `collect-equipment` で取得する。他場の独自データ収集はPhase 10で扱う。現状は `python -m boatrace_crawler.cli --help` で確認する。
 
 ## 旧版の取得範囲と移行先
 
@@ -29,9 +29,10 @@
 | 4 | 日別・旧APIの一括取得と再開 | S | 要再見積り |
 | 5 | 全7賭式の締切時オッズと締切前の観測 | S | 要再見積り |
 | 6 | 全国公式の補完・公式期別成績 | A | 実装済み |
-| 7 | 大村から各場の独自情報へ拡張 | S | 5〜10日以上 |
+| 7 | 大村の独自展示・機力評価・コメント・機材交換 | S | 実装済み |
 | 8 | 潮位・コメント解析 | B | 2〜3日 |
 | 9 | 定期実行・監視・バックアップ | S | 1〜2日 |
+| 10 | 他場への独自データ収集の展開 | 未定 | 要再見積り |
 
 工数は実装作業の概算。過去データの取得待ちや開催日の検証で日数が増える場合がある。Phase 9のうち日次収集はPhase 3の完了時点、オッズはPhase 5の完了時点から動かす。
 
@@ -42,13 +43,14 @@ flowchart TD
     C --> D["4 過去データ"]
     D --> E["5 全7賭式のオッズ"]
     D --> F["6 全国公式情報・公式期別成績"]
-    F --> G["7 各場独自情報"]
+    F --> G["7 大村の独自情報"]
     G --> H["8 潮位・コメント解析"]
     C --> I["9 定期実行・監視"]
     E --> I
     H --> I
     D --> J["学習用データの検証"]
     I --> J
+    I --> K["10 他場への展開"]
 ```
 
 ## Phase 1　プロジェクト構成の整理
@@ -376,9 +378,9 @@ URL中のhdは開催日、jcdは2桁の場番号、rnoはレース番号。ペ�
 - 旧版との差を、項目欠落、変換誤り、出典の違い、意図した変更に分類する。締切時刻と実受信時刻の分離や結果側の選手情報を番組に逆流させない処理は、変更理由と期待値をテストに残す。
 - 取得経路ごとに新規作成・移行済みの専用スキーマで同一原文の再実行、解析失敗、保存途中のロールバック、再開、公開前後の検索を確認する。提供終了などで実取得できない経路は保存原文の検証と分けて報告する。
 
-## Phase 7　各場独自データの収集
+## Phase 7　大村の独自データの収集
 
-当面は大村（24）に限定し、[大村予想サイト](https://omurakyotei.jp/yosou/)と[全選手コメント](https://www.omurakyotei.jp/yosou/comment.php)を利用する。
+Phase 7は大村（24）に限定し、[大村予想サイト](https://omurakyotei.jp/yosou/)と[全選手コメント](https://www.omurakyotei.jp/yosou/comment.php)を利用する。
 
 | 入力 | 保存先 | 解析時の注意 |
 |---|---|---|
@@ -394,14 +396,6 @@ HTMLはBeautifulSoupとlxmlで解析する。動的描画が必要なページ�
 ### Phase 7.4　大村のモーター・ボート一斉交換
 
 [開催初日の展望](https://omurakyotei.jp/tenbou_d.php?date=20260524)の交換告知と、[モーター成績表](https://omurakyotei.jp/data/motor.php)・[ボート成績表](https://omurakyotei.jp/data/boat.php)の通算開始日を照合する。機番ごとの算出期間は使用期間に転用しない。[実行例と差分SQL](../README.md#大村の機材交換phase-74)を参照。
-
-### Phase 7.5　他場への展開（保留）
-
-他場への展開は保留し、着手時期と対象場を後日改めて検討する。以下はその際の候補とする。
-
-- 浜名湖・常滑・尼崎・下関・若松・芦屋は共通URL形式を利用し、列名と計測区間の差を場別に設定する。
-- 蒲郡・津の機力評価、三国・丸亀・唐津のコメントを追加する。
-- 残りの場は掲載状況を確認して対応する。半周ラップと一周は別列にする。
 
 ## Phase 8　外部データとコメント解析
 
@@ -448,6 +442,14 @@ flowchart TD
 - 再起動後は取得可能な日別データから再開する。取り逃した締切前オッズは欠測として集計する。
 - 失敗の連続、当日データの更新停止、空き容量を監視する。バックアップは別の検証用DBへの復元で確認する。
 
+## Phase 10　他場への独自データ収集の展開
+
+Phase 8の外部データ・コメント解析とPhase 9の定期実行・監視を優先する。両フェーズの完了後に、以下の候補から対象場と対応順を決める。
+
+- 浜名湖・常滑・尼崎・下関・若松・芦屋は共通URL形式を利用し、列名と計測区間の差を場別に設定する。
+- 蒲郡・津の機力評価、三国・丸亀・唐津のコメントを追加する。
+- 残りの場は掲載状況を確認して対応する。半周ラップと一周は別列にする。
+
 ## ブランチと完了の目安
 
 | 順 | ブランチ名 | 完了の目安 |
@@ -461,6 +463,6 @@ flowchart TD
 | 7 | `feature/backfill-races` | 失敗日から再開できる |
 | 8 | `feature/collect-odds` | 大村の3時点と全国公式5画面・全7賭式を保存できる |
 | 9 | `feature/collect-race-conditions` | 開催節・全国公式3ページ・走破タイム・人気順位を照合できる |
-| 10 | `feature/collect-omura` | 大村の独自展示と評価を艇番で結合できる |
+| 10 | `codex/phase7-omura` | 大村の独自展示・機力評価・コメントを保存し、機材の使用世代を照合できる |
 | 11 | `feature/scheduled-crawling` | ミニPCで定期実行し再起動後に再開できる |
 | 12 | `feature/crawler-monitoring` | 欠損・更新停止・バックアップを確認できる |

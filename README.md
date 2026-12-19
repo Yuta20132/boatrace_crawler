@@ -131,7 +131,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-period
 
 ## 大村の独自展示・機力・コメント（Phase 7.1〜7.3）
 
-Phase 7の対象は当面、大村（24）に限定します。他場への展開は引き続き保留します。
+Phase 7の対象は大村（24）に限定します。他場への展開は、外部データ・コメント解析（Phase 8）と定期実行・監視（Phase 9）の完了後に、[実装手順書](document/boatrace_crawler_implementation.md)のPhase 10で進めます。
 
 Phase 6のDBには [005_phase7.sql](schema/migrations/005_phase7.sql) を一度適用します。日別コメントの対象開催日 `racer_comments.page_date` と検索用索引が加わり、旧行の対象日はNULLです。新規用DDLには反映済みです。
 
