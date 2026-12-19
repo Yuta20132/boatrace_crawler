@@ -89,3 +89,18 @@ def tagged_comments(group: Tag, lane: int, racer: int) -> list[Comment]:
             raise ValueError("コメント区分が不明です")
         result.append(Comment(racer, message, kind, None, lane))
     return result
+
+
+def profile_number(cell: Tag) -> int:
+    # 級別の末尾の数字と登録番号が区切り文字なしで隣接する。
+    number = cell.select_one(".com-toban")
+    value = number.find(string=True, recursive=False) if number else None
+    profile = cell.select_one(".com-rname a")
+    if (
+        not value
+        or not re.fullmatch(r"[1-9][0-9]{3}", value.strip())
+        or not profile
+        or not profile.get("href", "").endswith("?toban=" + value.strip())
+    ):
+        raise ValueError("登録番号が不正です")
+    return int(value)

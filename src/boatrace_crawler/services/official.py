@@ -17,6 +17,7 @@ from boatrace_crawler.clients.official import (
 )
 from boatrace_crawler.clients.tide import DATUM, TideKind, tide_url
 from boatrace_crawler.parsers.amagasaki import parse_amagasaki
+from boatrace_crawler.parsers.ashiya import parse_ashiya
 from boatrace_crawler.parsers.hamanako import parse_exhibitions, parse_ratings
 from boatrace_crawler.parsers.official import parse_official
 from boatrace_crawler.parsers.omura import parse_comments, parse_race
@@ -120,6 +121,7 @@ def collect_official_page(
                         "amagasaki_comments",
                         "shimonoseki_comments",
                         "wakamatsu_ratings",
+                        "ashiya_comments",
                     )
                     else None
                 )
@@ -183,13 +185,14 @@ def collect_official_page(
                 elif period:
                     save_period(session, parse_period(unpack(body), *period), fid)
                 elif page.startswith(
-                    ("tokoname_", "amagasaki_", "shimonoseki_", "wakamatsu_")
+                    ("tokoname_", "amagasaki_", "shimonoseki_", "wakamatsu_", "ashiya_")
                 ):
                     parser = {
                         8: parse_tokoname,
                         13: parse_amagasaki,
                         19: parse_shimonoseki,
                         20: parse_wakamatsu,
+                        21: parse_ashiya,
                     }[stadium]
                     ratings, exhibitions, comments = parser(body, day, race, page)
                     save_race(

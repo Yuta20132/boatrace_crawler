@@ -1,4 +1,3 @@
-import re
 from datetime import date
 
 from bs4 import Tag
@@ -6,7 +5,11 @@ from bs4 import Tag
 from boatrace_crawler.parsers.equipment import check_wakamatsu_motor
 from boatrace_crawler.parsers.exhibition import Exhibition, cell_value, decimal_value
 from boatrace_crawler.parsers.omura import Comment, Rating
-from boatrace_crawler.parsers.stadium import race_document, tagged_comments
+from boatrace_crawler.parsers.stadium import (
+    profile_number,
+    race_document,
+    tagged_comments,
+)
 
 _PAGES = {
     "wakamatsu_race": (
@@ -22,21 +25,6 @@ _PAGES = {
         "記者印 JLC印 枠 登録番号 FL 平均ST 全国 当地 モーター ボート 選手コメント モーター評価 早見",
     ),
 }
-
-
-def _racer(cell: Tag) -> int:
-    # 級別の末尾の数字と登録番号が区切り文字なしで隣接する。
-    number = cell.select_one(".com-toban")
-    value = number.find(string=True, recursive=False) if number else None
-    profile = cell.select_one(".com-rname a")
-    if (
-        not value
-        or not re.fullmatch(r"[1-9][0-9]{3}", value.strip())
-        or not profile
-        or not profile.get("href", "").endswith("?toban=" + value.strip())
-    ):
-        raise ValueError("若松の登録番号が不正です")
-    return int(value)
 
 
 def _rating(group: Tag, lane: int, racer: int, cell: Tag) -> Rating:
@@ -100,7 +88,7 @@ def parse_wakamatsu(
         ):
             raise ValueError("若松の列数または枠欄が不正です")
         lane = int(cells[index].get_text(strip=True))
-        racer = _racer(cells[index + 1])
+        racer = profile_number(cells[index + 1])
         if lane not in range(1, 7) or lane in entries or racer in entries.values():
             raise ValueError("若松の枠または登録番号が不正です")
         entries[lane] = racer
