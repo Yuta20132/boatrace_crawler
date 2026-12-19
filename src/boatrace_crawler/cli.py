@@ -13,7 +13,7 @@ from sqlalchemy import Engine, inspect, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from boatrace_crawler.clients.base import HttpFetcher
-from boatrace_crawler.clients.official import MEETING_PAGES, RACE_PAGES
+from boatrace_crawler.clients.official import MEETING_PAGES, RACE_PAGES, STADIUM_PAGES
 from boatrace_crawler.clients.open_api import today_jst
 from boatrace_crawler.clients.tide import TideKind
 from boatrace_crawler.config import DatabaseSettings, RawSettings
@@ -21,6 +21,7 @@ from boatrace_crawler.database import make_engine, make_sessions
 from boatrace_crawler.odds_types import PAGES
 from boatrace_crawler.parsers.odds import parse_odds
 from boatrace_crawler.parsers.open_api import Race, parse_daily
+from boatrace_crawler.repositories.daily import STADIUMS
 from boatrace_crawler.repositories.daily import seed_stadiums as seed
 from boatrace_crawler.repositories.external import Surface, save_surface
 from boatrace_crawler.repositories.odds import targets
@@ -32,7 +33,7 @@ from boatrace_crawler.services.collect_odds import collect_page
 from boatrace_crawler.services.collect_raw import collect_odds as fetch_odds
 from boatrace_crawler.services.collect_raw import collect_raw
 from boatrace_crawler.services.equipment import (
-    collect_equipment as collect_omura_equipment,
+    collect_equipment as collect_equipment_sources,
 )
 from boatrace_crawler.services.import_daily import check_day, collect_day, import_day
 from boatrace_crawler.services.official import collect_official_page, unclassified
@@ -563,7 +564,9 @@ def collect_period(
         engine.dispose()
 
 
-StadiumPage = Annotated[str, typer.Option(help="all / race / comments")]
+StadiumPage = Annotated[
+    str, typer.Option(help="all / race / comments / ratings / before")
+]
 
 
 def _stadium_jobs(
@@ -576,16 +579,21 @@ def _stadium_jobs(
     backfill: bool,
     force: bool,
 ) -> None:
+    pages = STADIUM_PAGES.get(stadium)
+    daily_comments = stadium == 24 and page == "comments"
     if (
-        stadium != 24
+        not pages
         or first > last
-        or page not in ("all", "race", "comments")
-        or (race and page == "comments")
+        or (page != "all" and page not in pages)
+        or (race and daily_comments)
     ):
-        raise typer.BadParameter("大村（24）の期間・画面・R番号を確認してください")
+        raise typer.BadParameter(
+            "場・期間・画面・R番号を確認してください（ratings / before は浜名湖のみ）"
+        )
+    name = STADIUMS[stadium - 1]
     if backfill and last >= today_jst():
         raise typer.BadParameter("過去取得はJST前日までです")
-    if metadata and (page == "all" or (page == "race" and not race)):
+    if metadata and (page == "all" or (not daily_comments and not race)):
         raise typer.BadParameter("原文は単一画面で指定してください")
     engine = make_engine(DatabaseSettings())
     failed = False
@@ -599,21 +607,26 @@ def _stadium_jobs(
             for offset in range((last - first).days + 1):
                 day = first + timedelta(days=offset)
                 numbers = [race]
-                if backfill or (not race and page != "comments"):
+                if backfill or (not race and not daily_comments):
                     with sessions() as session:
                         numbers = [r.race for r in targets(session, day, stadium, race)]
                     if not numbers:
-                        typer.echo(f"{day} 大村 対象番組なし")
+                        typer.echo(f"{day} {name} 対象番組なし")
                         if not backfill:
                             failed = True
                         continue
-                jobs = (
-                    [] if page == "comments" else [("omura_race", n) for n in numbers]
-                )
-                if page != "race":
+                jobs = [
+                    (source, n)
+                    for n in numbers
+                    for key, source in pages.items()
+                    if page in ("all", key) and source != "omura_comments"
+                ]
+                if stadium == 24 and page != "race":
                     jobs.append(("omura_comments", None))
                 for source, n in jobs:
-                    label = f"{day} 大村 {n}R {source}" if n else f"{day} 大村 {source}"
+                    label = (
+                        f"{day} {name} {n}R {source}" if n else f"{day} {name} {source}"
+                    )
                     try:
                         fid = collect_official_page(
                             engine,
@@ -649,7 +662,7 @@ def collect_stadium(
     page: StadiumPage = "all",
     metadata: Path | None = None,
 ) -> None:
-    """大村の独自展示・機力評価と日別コメントを収集または再処理する。"""
+    """浜名湖・大村の独自展示、機力評価、コメントを収集または再処理する。"""
     day = _day(race_date)
     _stadium_jobs(day, day, stadium, race, page, metadata, False, False)
 
@@ -663,7 +676,7 @@ def backfill_stadium(
     page: StadiumPage = "all",
     force: ForceOption = False,
 ) -> None:
-    """登録済みの大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
+    """登録済みの浜名湖・大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
     _stadium_jobs(
         _day(start_date), _day(end_date), stadium, race, page, None, True, force
     )
@@ -671,27 +684,40 @@ def backfill_stadium(
 
 @app.command()
 def collect_equipment(
-    start_date: Annotated[str, typer.Option(help="一斉交換の節初日 YYYY-MM-DD")],
+    start_date: Annotated[str, typer.Option(help="機材の使用開始日 YYYY-MM-DD")],
     stadium: StadiumOption = 24,
     metadata: Annotated[
-        list[Path] | None, typer.Option(help="展望・モーター・ボートの順に3回指定")
+        list[Path] | None,
+        typer.Option(help="浜名湖は1件、大村は展望・モーター・ボートの順に3件"),
     ] = None,
+    kind: Annotated[str | None, typer.Option(help="浜名湖のみ motor / boat")] = None,
 ) -> None:
-    """大村の交換告知と機材成績表を照合して使用世代を登録する。"""
-    if stadium != 24:
-        raise typer.BadParameter("機材世代の取得は大村（24）のみです")
+    """浜名湖・大村の公式資料から機材の使用世代を登録する。"""
+    if not (
+        (stadium == 6 and kind in ("motor", "boat")) or (stadium == 24 and kind is None)
+    ):
+        raise typer.BadParameter(
+            "浜名湖は --kind motor または boat を指定、大村は種類指定なしです"
+        )
+    name = STADIUMS[stadium - 1]
     day = _day(start_date)
     engine = make_engine(DatabaseSettings())
     try:
         with httpx.Client(headers=HEADERS) as client:
-            ids = collect_omura_equipment(
-                engine, RawSettings().raw_data_dir, HttpFetcher(client), day, metadata
+            ids = collect_equipment_sources(
+                engine,
+                RawSettings().raw_data_dir,
+                HttpFetcher(client),
+                day,
+                metadata,
+                stadium=stadium,
+                kind=kind,
             )
-        typer.echo(f"{day} 大村 機材 fetch_id={ids}")
+        typer.echo(f"{day} {name} 機材 fetch_id={ids}")
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     except Exception as exc:
-        typer.echo(f"{day} 大村 機材取得失敗 {type(exc).__name__}", err=True)
+        typer.echo(f"{day} {name} 機材取得失敗 {type(exc).__name__}", err=True)
         raise typer.Exit(1) from exc
     finally:
         engine.dispose()

@@ -141,8 +141,6 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-period
 
 ## 大村の独自展示・機力・コメント（Phase 7.1〜7.3）
 
-Phase 7の対象は大村（24）に限定します。他場への展開は、外部データ・コメント解析（Phase 8）と定期実行・監視（Phase 9）の完了後に、[実装手順書](document/boatrace_crawler_implementation.md)のPhase 10で進めます。
-
 Phase 6のDBには [005_phase7.sql](schema/migrations/005_phase7.sql) を一度適用します。日別コメントの対象開催日 `racer_comments.page_date` と検索用索引が加わり、旧行の対象日はNULLです。新規用DDLには反映済みです。
 
 先に番組を取り込んでください。大村（24）の登録済みレースを対象に、スマホ版出走表から枠別の独自展示と機力評価を取得します。展示前は機力のみ保存し、再取得時は前回から変化した枠を表ごとに追記します。
@@ -167,6 +165,41 @@ docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boa
 
 - モーターとボートの一斉交換を明記した展望と両成績表が一致したときだけ3原文を同時に公開します。成績表は現行世代のみです。過去世代の再処理は同じ日付を指定し、展望・モーター・ボートの順に `--metadata 原文の.meta.json` を3回付けます。
 - 次の一斉交換の前日を前世代の使用終了日とします。新規番組は場・番号・開催日で世代を照合します。既存番組は書き換えず、`pre_race_observations` で予測時点に公開済みの資料から再照合します。世代を特定できないときはIDをNULLとします。
+
+## 浜名湖の独自展示・機力評価・コメント・機材交換（Phase 10）
+
+既存DBには [007_hamanako.sql](schema/migrations/007_hamanako.sql) を一度適用します。直前気配の「行き足」と「ピット離れ」を保存するため、`entry_motor_ratings` に `approach_rating` と `pit_exit_rating` を追加します。既存行では両列ともNULLです。新規DB用DDLには反映済みです。
+
+先に[対象日の番組](#日別データのdb取り込みphase-34)を取り込んでください。場番号を省略すると大村になります。浜名湖の `--page all`（既定）は次の4画面を各Rで取得します。
+
+| `--page` | 浜名湖公式の画面 | 保存内容 |
+|---|---|---|
+| `race` | [独自展示](https://www.boatrace-hamanako.jp/modules/yosou/group-cyokuzen.php?day=20261217&race=3&kind=2&if=1) | 一周・まわり足・直線（秒） |
+| `comments` | [選手成績](https://www.boatrace-hamanako.jp/modules/yosou/group-syussou.php?day=20261217&race=3&if=1) | 出足・伸足・回足と選手の前日コメント |
+| `ratings` | [モーター評価・履歴](https://www.boatrace-hamanako.jp/modules/yosou/group-yosou.php?day=20261217&race=3&kind=3&if=1) | 今回のモーター評価 |
+| `before` | [直前予想](https://www.boatrace-hamanako.jp/modules/yosou/group-yosou.php?day=20261217&race=3&kind=1&if=1) | 行き足・回り足・ピット離れ・モーター評価 |
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 06 --date 2026-12-17 --race 3
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 06 --start-date 2026-12-12 --end-date 2026-12-17
+```
+
+- 各画面の取得元は `hamanako_<page>` です。独自展示と機力評価は変更のあった枠を追記します。機力評価は `source_fetches.source_kind` ごとに最新行を選びます。直前気配と履歴画面のモーター評価は別々の観測です。
+- コメントは対象Rに紐づけて取得ごとに保存します。同日2走なら同じ発言が両Rに載る場合があります。「当日」欄は試運転記者の所見のため選手コメントから除きます。掲載時刻はNULLです。
+- 展示前や直前気配が全枠空欄の場合は再取得対象です。原文再処理は単発コマンドでRと画面を指定し、例として `--page comments --metadata /app/data/raw/hamanako_comments/2026-12-17/対象ファイル.html.meta.json` を付けます。
+
+### 浜名湖の機材世代
+
+[モーターランキング](https://www.boatrace-hamanako.jp/modules/datafile/)と[ボートデータ](https://www.boatrace-hamanako.jp/modules/datafile/?page=index_boat)で使用開始日と番号を照合します。2026年12月20日確認時点では開始日が異なります。いずれも開発用 `boatrace` の対象期間外です。次の例は現行DDLと24場を登録した専用スキーマで実行します。
+
+```sh
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 06 --kind motor --start-date 2026-04-09
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 06 --kind boat --start-date 2026-10-10
+```
+
+公式一覧は現行世代が対象です。同じ資料が開始日と番号を示すため `notice_fetch_id` と `fetch_id` は同一です。過去世代の再処理には当時の原文の `--metadata` を1件指定します。個別の部品交換は機材の世代交代に含めません。
+
+他場の計画は[場別ブランチ一覧](document/stadium_branches.md)を参照してください。
 
 ## 外部データとコメント解析（Phase 8）
 

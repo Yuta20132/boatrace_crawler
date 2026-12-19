@@ -4,26 +4,31 @@ from datetime import date
 from sqlalchemy import MetaData, Table, text
 from sqlalchemy.orm import Session
 
-from boatrace_crawler.parsers.omura import Comment, Exhibition, Rating
+from boatrace_crawler.parsers.exhibition import Exhibition
+from boatrace_crawler.parsers.hamanako import BeforeRating
+from boatrace_crawler.parsers.omura import Comment, Rating
 from boatrace_crawler.repositories.daily import _latest
 
 
 def save_race(
     session: Session,
     day: date,
+    stadium: int,
+    source: str,
     race: int,
     fid: int,
-    ratings: list[Rating],
+    ratings: list[Rating | BeforeRating],
     exhibitions: list[Exhibition],
+    comments: list[Comment] | None = None,
 ) -> None:
     rid = session.scalar(
         text(
-            "SELECT id FROM races WHERE race_date=:day AND race_number=:race AND stadium_number=24"
+            "SELECT id FROM races WHERE race_date=:day AND race_number=:race AND stadium_number=:stadium"
         ),
-        dict(day=day, race=race),
+        dict(day=day, stadium=stadium, race=race),
     )
     if rid is None:
-        raise ValueError("先に大村の番組を取り込んでください")
+        raise ValueError("先に対象場の番組を取り込んでください")
     programs = session.execute(
         text("""
         SELECT p.entry_number,p.racer_number,p.motor_number FROM entry_programs p
@@ -36,13 +41,26 @@ def save_race(
     expected = {}
     for lane, racer, motor in programs:
         expected.setdefault(lane, (racer, motor))
+    for row in exhibitions:
+        if (
+            row.racer_number is not None
+            and expected.get(row.entry_number, (None,))[0] != row.racer_number
+        ):
+            raise ValueError("番組と独自展示の登録番号が一致しません")
     for rating in ratings:
         racer, motor = expected.get(rating.entry_number, (None, None))
-        if racer not in (None, rating.racer_number) or motor not in (
-            None,
-            rating.motor_number,
+        if stadium == 6 and (
+            racer != rating.racer_number
+            or (isinstance(rating, Rating) and motor != rating.motor_number)
         ):
-            raise ValueError("番組と大村の登録番号または機番が一致しません")
+            raise ValueError("浜名湖の番組と登録番号または機番が一致しません")
+        if isinstance(rating, Rating) and (
+            racer not in (None, rating.racer_number)
+            or motor not in (None, rating.motor_number)
+        ):
+            raise ValueError("番組と場公式の登録番号または機番が一致しません")
+    if comments:
+        save_comments(session, day, fid, comments, stadium=stadium, race_id=rid)
     for name, items in [
         ("entry_motor_ratings", ratings),
         ("original_exhibitions", exhibitions),
@@ -53,7 +71,7 @@ def save_race(
             name, MetaData(), autoload_with=session.connection(), resolve_fks=False
         )
         previous = _latest(
-            session, table, [rid], ("race_id", "entry_number"), source="omura_race"
+            session, table, [rid], ("race_id", "entry_number"), source=source
         )
         changes = []
         for item in items:
@@ -68,15 +86,21 @@ def save_race(
 
 
 def save_comments(
-    session: Session, day: date, fid: int, comments: list[Comment]
+    session: Session,
+    day: date,
+    fid: int,
+    comments: list[Comment],
+    *,
+    stadium: int = 24,
+    race_id: int | None = None,
 ) -> None:
     if not comments:
         return
     meetings = session.scalars(
         text(
-            "SELECT id FROM meetings WHERE stadium_number=24 AND :day BETWEEN start_date AND end_date"
+            "SELECT id FROM meetings WHERE stadium_number=:s AND :day BETWEEN start_date AND end_date"
         ),
-        dict(day=day),
+        dict(day=day, s=stadium),
     ).all()
     mid = meetings[0] if len(meetings) == 1 else None
     session.execute(
@@ -88,10 +112,10 @@ def save_comments(
     # 日別一覧では対象Rが特定できない。同日2走の選手にもrace_idを補わない。
     session.execute(
         text("""INSERT INTO racer_comments
-        (fetch_id,item_index,stadium_number,page_date,racer_number,meeting_id,published_at_utc,comment_type,body)
-        VALUES (:fid,:idx,24,:day,:racer_number,:mid,:published_at_utc,:comment_type,:body)"""),
+        (fetch_id,item_index,stadium_number,race_id,page_date,racer_number,meeting_id,published_at_utc,comment_type,body)
+        VALUES (:fid,:idx,:s,:rid,:day,:racer_number,:mid,:published_at_utc,:comment_type,:body)"""),
         [
-            dict(asdict(c), fid=fid, idx=i, day=day, mid=mid)
+            dict(asdict(c), fid=fid, idx=i, s=stadium, rid=race_id, day=day, mid=mid)
             for i, c in enumerate(comments)
         ],
     )

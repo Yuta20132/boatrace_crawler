@@ -80,3 +80,52 @@ def parse_roster(body: bytes, start: date, kind: Kind) -> list[int]:
     if not numbers:
         raise ValueError("機材番号が未掲載です")
     return sorted(numbers)
+
+
+def parse_hamanako_roster(body: bytes, start: date, kind: Kind) -> list[int]:
+    from urllib.parse import parse_qs, urlsplit
+
+    doc = BeautifulSoup(body.decode(), "lxml")
+    label, title = {
+        "motor": ("モーター", "モーターランキング"),
+        "boat": ("ボート", "ボートデータ"),
+    }[kind]
+    if (
+        not doc.title
+        or doc.title.get_text(strip=True)
+        != f"ボートレース浜名湖 Official Site - {title}"
+    ):
+        raise ValueError("浜名湖の機材一覧ではありません")
+    dates = re.findall(
+        f"現{label}の使用開始：([0-9]+年[0-9]+月[0-9]+日)", doc.get_text(strip=True)
+    )
+    if len(dates) != 1 or datetime.strptime(dates[0], "%Y年%m月%d日").date() != start:
+        raise ValueError(f"浜名湖の{label}使用開始日と指定日が一致しません")
+    # モーターは同じ機材のランキングが左右に並ぶ。左表のみを対象にする。
+    tables = doc.select(
+        ".motor-tbl.left table" if kind == "motor" else "table.par-table01"
+    )
+    index = 2 if kind == "motor" else 0
+    if len(tables) != 1 or [
+        c.get_text(strip=True) for c in tables[0].select("thead th")
+    ][index : index + 1] != [label + "番号"]:
+        raise ValueError("浜名湖の番号表が不正です")
+    numbers = set()
+    for row in tables[0].select("tbody tr"):
+        cells = row.select("td")
+        link = cells[index].select_one("a[href]") if len(cells) > index else None
+        if not link:
+            raise ValueError("機材番号リンクがありません")
+        number = int(link.get_text(strip=True))
+        params = parse_qs(urlsplit(link["href"]).query)
+        if (
+            not 1 <= number <= 65535
+            or number in numbers
+            or params.get(f"{kind}_no") not in ([str(number)], [f"{number:02d}"])
+            or params.get("page") != [f"index_{kind}_hist"]
+        ):
+            raise ValueError("機材番号の重複または履歴リンク不一致")
+        numbers.add(number)
+    if not numbers:
+        raise ValueError("機材番号が未掲載です")
+    return sorted(numbers)

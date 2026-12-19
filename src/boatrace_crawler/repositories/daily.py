@@ -268,11 +268,10 @@ def save_daily(
         ],
     )
     units = defaultdict(list)
-    equipment = (
-        generations(session, day)
-        if any(r.stadium_number == 24 and r.entries for r in races)
-        else {}
-    )
+    equipment = {
+        stadium: generations(session, day, stadium=stadium)
+        for stadium in {r.stadium_number for r in races if r.entries} & {6, 24}
+    }
     for rid, r in by_id.items():
         if source in ("results_v2", "raceresult"):
             units["race_weather"].extend(
@@ -300,9 +299,11 @@ def save_daily(
         ]:
             for item in items:
                 values = item.model_dump()
-                if name == "entry_programs" and r.stadium_number == 24:
+                if name == "entry_programs" and r.stadium_number in equipment:
                     for kind in KINDS:
-                        match = equipment.get((kind, values[f"{kind}_number"]))
+                        match = equipment[r.stadium_number].get(
+                            (kind, values[f"{kind}_number"])
+                        )
                         if match:
                             values[f"{kind}_id"] = match[0]
                 if name == "entry_previews":
@@ -400,12 +401,16 @@ def pre_race_observations(
                         current["field_fetch_ids"][field] = row["fetch_id"]
         if name == "entry_programs" and selected:
             # 番組取得後に判明した世代は、予測時点で公開済みの資料から再照合する。
-            day = session.scalar(
-                text("SELECT race_date FROM races WHERE id=:rid AND stadium_number=24"),
+            race = session.execute(
+                text(
+                    "SELECT race_date, stadium_number FROM races WHERE id=:rid AND stadium_number IN (6,24)"
+                ),
                 dict(rid=race_id),
-            )
-            if day:
-                equipment = generations(session, day, cutoff)
+            ).first()
+            if race:
+                equipment = generations(
+                    session, race.race_date, cutoff, stadium=race.stadium_number
+                )
                 for row in selected.values():
                     for kind in KINDS:
                         field = f"{kind}_id"
