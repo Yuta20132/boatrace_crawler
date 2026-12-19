@@ -100,7 +100,10 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         13: "ボートレース尼崎 Official Site",
         19: "ボートレース下関 Official Site",
         20: "ボートレース若松 公式サイト",
+        21: "ボートレース芦屋 Official Site",
     }[stadium]
+    if stadium == 21 and kind == "motor":
+        title = "モーター台帳"
     if stadium == 20:
         title = label + "ランキング"
     if stadium in (8, 19) and kind == "motor":
@@ -125,22 +128,23 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
     for row in tables[0].select("tbody tr"):
         cells = row.select("td")
         link = cells[index].select_one("a[href]") if len(cells) > index else None
-        if stadium == 19 and kind == "boat":
-            # 下関は履歴リンクを掲載せず、番号を直接表示する。
+        if stadium in (19, 21) and kind == "boat":
+            # 下関・芦屋は履歴リンクを掲載せず、番号を直接表示する。
             if not cells or "boat_no" not in cells[0].get("class", []) or cells[0].a:
-                raise ValueError("下関のボート番号欄が不正です")
+                raise ValueError("ボート番号欄が不正です")
             number = int(cells[0].get_text(strip=True))
         else:
             if not link:
                 raise ValueError("機材番号リンクがありません")
             number = int(link.get_text(strip=True))
             params = parse_qs(urlsplit(link["href"]).query)
+            history = "index_motor_histdtl" if stadium == 21 else f"index_{kind}_hist"
             if stadium == 20 and kind == "motor":
                 check_wakamatsu_motor(link["href"], number)
             elif params.get(f"{kind}_no") not in (
                 [str(number)],
                 [f"{number:02d}"],
-            ) or params.get("page") != [f"index_{kind}_hist"]:
+            ) or params.get("page") != [history]:
                 raise ValueError("機材番号の履歴リンク不一致")
         if not 1 <= number <= 65535 or number in numbers:
             raise ValueError("機材番号の範囲外または重複です")

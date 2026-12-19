@@ -45,6 +45,7 @@ STADIUM_PAGES = {
     13: {key: f"amagasaki_{key}" for key in ("race", "comments", "ratings", "before")},
     19: {key: f"shimonoseki_{key}" for key in ("race", "ratings", "comments")},
     20: {"race": "wakamatsu_race", "ratings": "wakamatsu_ratings"},
+    21: {key: f"ashiya_{key}" for key in ("race", "ratings", "comments")},
     24: {"race": "omura_race", "comments": "omura_comments"},
 }
 STADIUM_SOURCES = {
@@ -53,6 +54,8 @@ STADIUM_SOURCES = {
 
 
 def _site_origin(site: str) -> str:
+    if site == "ashiya":
+        return "https://www.boatrace-ashiya.com"
     return (
         "https://www.wmb.jp"
         if site == "wakamatsu"
@@ -62,7 +65,7 @@ def _site_origin(site: str) -> str:
 
 def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
     if (
-        stadium in (6, 8, 13, 19, 20)
+        stadium in (6, 8, 13, 19, 20, 21)
         and page in STADIUM_PAGES[stadium].values()
         and race
         and 1 <= race <= 12
@@ -79,6 +82,8 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
             "before": ("yosou", 1),
             "motor_rating": ("yosou", 2),
         }[page.removeprefix(site + "_")]
+        if stadium == 21 and page == "ashiya_ratings":
+            group, kind = "syussou", 1
         if kind is not None:
             query += f"&kind={kind}"
         return f"{base}/group-{group}.php?{query}&if=1"
@@ -94,13 +99,14 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
 def equipment_urls(
     start: date, stadium: int = 24, kind: str | None = None
 ) -> dict[str, str]:
-    if stadium in (6, 8, 13, 19, 20) and kind in ("motor", "boat"):
+    if stadium in (6, 8, 13, 19, 20, 21) and kind in ("motor", "boat"):
         site = {
             6: "hamanako",
             8: "tokoname",
             13: "amagasaki",
             19: "shimonoseki",
             20: "wakamatsu",
+            21: "ashiya",
         }[stadium]
         base = f"{_site_origin(site)}/modules/datafile/"
         return {
@@ -108,7 +114,7 @@ def equipment_urls(
         }
     if stadium != 24 or kind is not None:
         raise ValueError(
-            "浜名湖・常滑・尼崎・下関・若松は --kind motor または boat を指定してください。大村は両方を一括取得します"
+            "浜名湖・常滑・尼崎・下関・若松・芦屋は --kind motor または boat を指定してください。大村は両方を一括取得します"
         )
     base = "https://omurakyotei.jp"
     return {

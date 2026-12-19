@@ -298,6 +298,28 @@ docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boa
 docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 20 --kind boat --start-date 2026-06-11
 ```
 
+## 芦屋の独自展示・機力評価・コメント・機材交換（Phase 10）
+
+[対象日の番組](#日別データのdb取り込みphase-34)を取り込んでから実行します。既定の `--page all` は1レースにつき3画面を取得します。若松対応済みのDBに追加の列は不要です。
+
+| `--page` | 芦屋公式の画面 | 保存内容 |
+|---|---|---|
+| `race` | [オリジナル展示データ](https://www.boatrace-ashiya.com/modules/yosou/group-cyokuzen.php?day=20261219&race=1&kind=2&if=1) | 一周・まわり足・直線（秒）。共通の「展示」は除外 |
+| `ratings` | [モーター履歴](https://www.boatrace-ashiya.com/modules/yosou/group-syussou.php?day=20261219&race=1&kind=1&if=1) | **前節評価**の原表記を `motor_rating` に保存。今節の出足・伸足・回足はNULL |
+| `comments` | [出走表](https://www.boatrace-ashiya.com/modules/yosou/group-syussou.php?day=20261219&race=1&if=1) | 対象枠の選手コメント。発言日時はNULL。前節の短評と記者予想は除外 |
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 21 --date 2026-12-19 --race 1
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 21 --start-date 2026-12-19 --end-date 2026-12-19
+```
+
+2026年12月20日確認時点で、[モーター台帳](https://www.boatrace-ashiya.com/modules/datafile/)と[ボートデータ](https://www.boatrace-ashiya.com/modules/datafile/?page=index_boat)の使用開始日はともに2026年4月16日です。開発用 `boatrace` の対象期間外のため専用テストスキーマで実行します。
+
+```sh
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 21 --kind motor --start-date 2026-04-16
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 21 --kind boat --start-date 2026-04-16
+```
+
 ## 外部データとコメント解析（Phase 8）
 
 現行DDLと `seed-stadiums` を使用します。以下はホスト側でMySQLへの接続を設定した場合の例です。
