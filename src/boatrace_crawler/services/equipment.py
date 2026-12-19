@@ -41,8 +41,8 @@ def collect_equipment(
     urls = equipment_urls(start, stadium, kind)
     if metadata and len(metadata) != len(urls):
         raise ValueError(
-            "浜名湖・常滑・尼崎の原文は指定機材の1件です"
-            if stadium in (6, 8, 13)
+            "浜名湖・常滑・尼崎・下関の原文は指定機材の1件です"
+            if stadium in (6, 8, 13, 19)
             else "原文は展望・モーター・ボートの順に3件指定してください"
         )
     ids = {}
@@ -73,8 +73,8 @@ def collect_equipment(
                     write_metadata(root, raw)
                 ids[source] = register_fetch(sessions, raw)
                 bodies[source] = read_raw(root, raw)
-            if stadium in (6, 8, 13) and kind is not None:
-                # 浜名湖・常滑・尼崎は機材別に使用開始日と現行番号が同じ資料に掲載される。
+            if stadium in (6, 8, 13, 19) and kind is not None:
+                # 浜名湖・常滑・尼崎・下関は機材別に使用開始日と現行番号が同じ資料に掲載される。
                 notice = next(iter(urls))
                 rosters = {
                     kind: (

@@ -43,6 +43,7 @@ STADIUM_PAGES = {
         "comments": "tokoname_comments",
     },
     13: {key: f"amagasaki_{key}" for key in ("race", "comments", "ratings", "before")},
+    19: {key: f"shimonoseki_{key}" for key in ("race", "ratings", "comments")},
     24: {"race": "omura_race", "comments": "omura_comments"},
 }
 STADIUM_SOURCES = {
@@ -52,7 +53,7 @@ STADIUM_SOURCES = {
 
 def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
     if (
-        stadium in (6, 8, 13)
+        stadium in (6, 8, 13, 19)
         and page in STADIUM_PAGES[stadium].values()
         and race
         and 1 <= race <= 12
@@ -62,8 +63,10 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
         query = f"day={day:%Y%m%d}&race={race}"
         group, kind = {
             "race": ("cyokuzen", 2),
-            "comments": ("syussou", 1 if stadium == 8 else None),
-            "ratings": ("syussou", None) if stadium == 8 else ("yosou", 3),
+            "comments": ("cyokuzen", 3)
+            if stadium == 19
+            else ("syussou", 1 if stadium == 8 else None),
+            "ratings": ("syussou", None) if stadium in (8, 19) else ("yosou", 3),
             "before": ("yosou", 1),
             "motor_rating": ("yosou", 2),
         }[page.removeprefix(site + "_")]
@@ -82,15 +85,17 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
 def equipment_urls(
     start: date, stadium: int = 24, kind: str | None = None
 ) -> dict[str, str]:
-    if stadium in (6, 8, 13) and kind in ("motor", "boat"):
-        site = {6: "hamanako", 8: "tokoname", 13: "amagasaki"}[stadium]
+    if stadium in (6, 8, 13, 19) and kind in ("motor", "boat"):
+        site = {6: "hamanako", 8: "tokoname", 13: "amagasaki", 19: "shimonoseki"}[
+            stadium
+        ]
         base = f"https://www.boatrace-{site}.jp/modules/datafile/"
         return {
             f"{site}_{kind}": base if kind == "motor" else base + "?page=index_boat"
         }
     if stadium != 24 or kind is not None:
         raise ValueError(
-            "浜名湖・常滑・尼崎は --kind motor または boat を指定してください。大村は両方を一括取得します"
+            "浜名湖・常滑・尼崎・下関は --kind motor または boat を指定してください。大村は両方を一括取得します"
         )
     base = "https://omurakyotei.jp"
     return {

@@ -98,8 +98,9 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         6: "ボートレース浜名湖 Official Site",
         8: "ボートレースとこなめ 公式サイト",
         13: "ボートレース尼崎 Official Site",
+        19: "ボートレース下関 Official Site",
     }[stadium]
-    if stadium == 8 and kind == "motor":
+    if stadium in (8, 19) and kind == "motor":
         title = "モーターデータ"
     if not doc.title or doc.title.get_text(strip=True) != f"{prefix} - {title}":
         raise ValueError("対象場の機材一覧ではありません")
@@ -121,17 +122,23 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
     for row in tables[0].select("tbody tr"):
         cells = row.select("td")
         link = cells[index].select_one("a[href]") if len(cells) > index else None
-        if not link:
-            raise ValueError("機材番号リンクがありません")
-        number = int(link.get_text(strip=True))
-        params = parse_qs(urlsplit(link["href"]).query)
-        if (
-            not 1 <= number <= 65535
-            or number in numbers
-            or params.get(f"{kind}_no") not in ([str(number)], [f"{number:02d}"])
-            or params.get("page") != [f"index_{kind}_hist"]
-        ):
-            raise ValueError("機材番号の重複または履歴リンク不一致")
+        if stadium == 19 and kind == "boat":
+            # 下関は履歴リンクを掲載せず、番号を直接表示する。
+            if not cells or "boat_no" not in cells[0].get("class", []) or cells[0].a:
+                raise ValueError("下関のボート番号欄が不正です")
+            number = int(cells[0].get_text(strip=True))
+        else:
+            if not link:
+                raise ValueError("機材番号リンクがありません")
+            number = int(link.get_text(strip=True))
+            params = parse_qs(urlsplit(link["href"]).query)
+            if params.get(f"{kind}_no") not in (
+                [str(number)],
+                [f"{number:02d}"],
+            ) or params.get("page") != [f"index_{kind}_hist"]:
+                raise ValueError("機材番号の履歴リンク不一致")
+        if not 1 <= number <= 65535 or number in numbers:
+            raise ValueError("機材番号の範囲外または重複です")
         numbers.add(number)
     if not numbers:
         raise ValueError("機材番号が未掲載です")
