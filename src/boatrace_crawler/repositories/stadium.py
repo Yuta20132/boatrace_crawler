@@ -49,17 +49,24 @@ def save_race(
             raise ValueError("番組と独自展示の登録番号が一致しません")
     for rating in ratings:
         racer, motor = expected.get(rating.entry_number, (None, None))
-        if stadium == 6 and (
+        if stadium in (6, 8) and (
             racer != rating.racer_number
             or (isinstance(rating, Rating) and motor != rating.motor_number)
         ):
-            raise ValueError("浜名湖の番組と登録番号または機番が一致しません")
+            raise ValueError("番組と登録番号または機番が一致しません")
         if isinstance(rating, Rating) and (
             racer not in (None, rating.racer_number)
             or motor not in (None, rating.motor_number)
         ):
             raise ValueError("番組と場公式の登録番号または機番が一致しません")
     if comments:
+        for comment in comments:
+            if (
+                comment.entry_number is not None
+                and expected.get(comment.entry_number, (None, None))[0]
+                != comment.racer_number
+            ):
+                raise ValueError("番組とコメントの登録番号が一致しません")
         save_comments(session, day, fid, comments, stadium=stadium, race_id=rid)
     for name, items in [
         ("entry_motor_ratings", ratings),

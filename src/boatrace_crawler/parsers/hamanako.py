@@ -1,43 +1,14 @@
 import re
 from dataclasses import dataclass
 from datetime import date
-from urllib.parse import parse_qs, urlsplit
-
-from bs4 import BeautifulSoup, Tag
 
 from boatrace_crawler.parsers.exhibition import Exhibition, cell_value, decimal_value
 from boatrace_crawler.parsers.omura import Comment, Rating
-
-
-def _document(
-    body: bytes, day: date, race: int, kind: int, title: str
-) -> BeautifulSoup:
-    doc = BeautifulSoup(body.decode("utf-8"), "lxml")
-    tabs = doc.select(f'li.selected[data-kind="{kind}"] a')
-    if (
-        not doc.title
-        or doc.title.get_text(strip=True) != "BOAT RACE 浜名湖"
-        or len(tabs) != 1
-        or tabs[0].get_text(strip=True) != title
-        or tabs[0].get("data-day") != day.strftime("%Y%m%d")
-        or tabs[0].get("data-race") != str(race)
-    ):
-        raise ValueError("浜名湖の画面・開催日・R番号が一致しません")
-    return doc
-
-
-def _racer(cell: Tag) -> int:
-    number = cell.select_one(".com-toban")
-    match = (
-        re.search(r"/([1-9][0-9]{3})$", number.get_text(strip=True)) if number else None
-    )
-    if not match:
-        raise ValueError("浜名湖の選手登録番号が不正です")
-    return int(match[1])
+from boatrace_crawler.parsers.stadium import motor_number, race_document, racer_number
 
 
 def parse_exhibitions(body: bytes, day: date, race: int) -> list[Exhibition]:
-    doc = _document(body, day, race, 2, "オリジナル展示データ")
+    doc = race_document(body, day, race, 2, "オリジナル展示データ", "浜名湖")
     tables = [
         table
         for table in doc.select("table")
@@ -80,7 +51,7 @@ def parse_exhibitions(body: bytes, day: date, race: int) -> list[Exhibition]:
             Exhibition(
                 int(lane),
                 *(decimal_value(cell_value(td)) for td in cells[6:]),
-                racer_number=_racer(cells[1]),
+                racer_number=racer_number(cells[1]),
             )
         )
     if (
@@ -117,7 +88,7 @@ def parse_ratings(
         "hamanako_ratings": (3, "モーター評価・履歴", "table.motor_history"),
         "hamanako_before": (1, "直前予想", "table.tbl_cyokuzen"),
     }[page]
-    doc = _document(body, day, race, kind, title)
+    doc = race_document(body, day, race, kind, title, "浜名湖")
     tables = doc.select(selector)
     if len(tables) != 1:
         if not tables and "更新までしばらくお待ちください" in doc.get_text():
@@ -142,7 +113,7 @@ def parse_ratings(
         if not lane or not re.fullmatch("[1-6]", lane.get_text(strip=True)):
             raise ValueError("浜名湖の評価枠が不正です")
         n = int(lane.get_text(strip=True))
-        racer = _racer(group)
+        racer = racer_number(group)
         if kind == 1:
             cells = group.select("td")
             if len(cells) != 8:
@@ -150,15 +121,7 @@ def parse_ratings(
             approach, turn, pit, overall = (_mark(cell_value(c)) for c in cells[3:7])
             ratings.append(BeforeRating(n, racer, overall, approach, turn, pit))
             continue
-        link = group.select_one('a[data-url*="index_motor_hist"]')
-        if not link or not link.get_text(strip=True).isdecimal():
-            raise ValueError("浜名湖の機番がありません")
-        motor = int(link.get_text(strip=True))
-        if parse_qs(urlsplit(link["data-url"]).query).get("motor_no") not in (
-            [str(motor)],
-            [f"{motor:02d}"],
-        ):
-            raise ValueError("モーター履歴の番号が一致しません")
+        motor = motor_number(group)
         if kind == 3:
             # 前回以前の評価や使用選手の短評は今回の機力評価に含めない。
             marks = group.select("td.icon_mark")

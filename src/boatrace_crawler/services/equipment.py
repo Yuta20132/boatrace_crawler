@@ -8,9 +8,9 @@ from boatrace_crawler.clients.official import equipment_urls
 from boatrace_crawler.parsers.equipment import (
     KINDS,
     Kind,
-    parse_hamanako_roster,
     parse_notice,
     parse_roster,
+    parse_site_roster,
 )
 from boatrace_crawler.repositories.attempts import finish
 from boatrace_crawler.repositories.attempts import start as start_attempt
@@ -41,8 +41,8 @@ def collect_equipment(
     urls = equipment_urls(start, stadium, kind)
     if metadata and len(metadata) != len(urls):
         raise ValueError(
-            "浜名湖の原文は指定機材の1件です"
-            if stadium == 6
+            "浜名湖・常滑の原文は指定機材の1件です"
+            if stadium in (6, 8)
             else "原文は展望・モーター・ボートの順に3件指定してください"
         )
     ids = {}
@@ -73,11 +73,14 @@ def collect_equipment(
                     write_metadata(root, raw)
                 ids[source] = register_fetch(sessions, raw)
                 bodies[source] = read_raw(root, raw)
-            if stadium == 6 and kind is not None:
-                # 浜名湖は機材別に使用開始日と現行番号が同じ資料に掲載される。
-                notice = f"hamanako_{kind}"
+            if stadium in (6, 8) and kind is not None:
+                # 浜名湖・常滑は機材別に使用開始日と現行番号が同じ資料に掲載される。
+                notice = next(iter(urls))
                 rosters = {
-                    kind: (notice, parse_hamanako_roster(bodies[notice], start, kind))
+                    kind: (
+                        notice,
+                        parse_site_roster(bodies[notice], start, kind, stadium),
+                    )
                 }
             else:
                 notice = "omura_notice"

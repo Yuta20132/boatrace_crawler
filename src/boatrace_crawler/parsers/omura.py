@@ -28,6 +28,7 @@ class Comment:
     body: str
     comment_type: str
     published_at_utc: datetime | None
+    entry_number: int | None = None
 
 
 def _document(body: bytes) -> BeautifulSoup:
