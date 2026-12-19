@@ -1,8 +1,11 @@
 import re
+from dataclasses import dataclass
 from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
 from bs4 import BeautifulSoup, Tag
+
+from boatrace_crawler.parsers.exhibition import cell_value
 
 
 def race_document(
@@ -43,3 +46,24 @@ def motor_number(group: Tag) -> int:
     ):
         raise ValueError("モーター履歴の番号が一致しません")
     return motor
+
+
+@dataclass(frozen=True)
+class BeforeRating:
+    entry_number: int
+    racer_number: int
+    motor_rating: str | None
+    approach_rating: str | None
+    turn_rating: str | None
+    pit_exit_rating: str | None
+
+
+def before_rating(group: Tag, lane: int, racer: int) -> BeforeRating:
+    cells = group.select("td")
+    if len(cells) != 8:
+        raise ValueError("直前気配の列数が不正です")
+    marks = [cell_value(c) for c in cells[3:7]]
+    if any(v and len(v) > 32 for v in marks):
+        raise ValueError("直前気配の評価欄が不正です")
+    approach, turn, pit, overall = marks
+    return BeforeRating(lane, racer, overall, approach, turn, pit)
