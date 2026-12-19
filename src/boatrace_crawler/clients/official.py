@@ -36,6 +36,12 @@ STADIUM_PAGES = {
         "ratings": "hamanako_ratings",
         "before": "hamanako_before",
     },
+    8: {
+        "race": "tokoname_race",
+        "ratings": "tokoname_ratings",
+        "motor": "tokoname_motor_rating",
+        "comments": "tokoname_comments",
+    },
     24: {"race": "omura_race", "comments": "omura_comments"},
 }
 STADIUM_SOURCES = {
@@ -44,15 +50,28 @@ STADIUM_SOURCES = {
 
 
 def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
-    if stadium == 6 and page in STADIUM_PAGES[6].values() and race and 1 <= race <= 12:
-        base = "https://www.boatrace-hamanako.jp/modules/yosou"
+    if (
+        stadium in (6, 8)
+        and page in STADIUM_PAGES[stadium].values()
+        and race
+        and 1 <= race <= 12
+    ):
+        site = page.split("_")[0]
+        base = f"https://www.boatrace-{site}.jp/modules/yosou"
         query = f"day={day:%Y%m%d}&race={race}"
-        if page == "hamanako_comments":
-            return f"{base}/group-syussou.php?{query}&if=1"
-        if page == "hamanako_race":
-            return f"{base}/group-cyokuzen.php?{query}&kind=2&if=1"
-        kind = 3 if page == "hamanako_ratings" else 1
-        return f"{base}/group-yosou.php?{query}&kind={kind}&if=1"
+        group, kind = {
+            "hamanako_comments": ("syussou", None),
+            "hamanako_race": ("cyokuzen", 2),
+            "hamanako_ratings": ("yosou", 3),
+            "hamanako_before": ("yosou", 1),
+            "tokoname_race": ("cyokuzen", 2),
+            "tokoname_comments": ("syussou", 1),
+            "tokoname_ratings": ("syussou", None),
+            "tokoname_motor_rating": ("yosou", 2),
+        }[page]
+        if kind is not None:
+            query += f"&kind={kind}"
+        return f"{base}/group-{group}.php?{query}&if=1"
     base = "https://omurakyotei.jp/yosou"
     if stadium == 24:
         if page == "omura_comments" and race is None:
@@ -65,14 +84,15 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
 def equipment_urls(
     start: date, stadium: int = 24, kind: str | None = None
 ) -> dict[str, str]:
-    if stadium == 6 and kind in ("motor", "boat"):
-        base = "https://www.boatrace-hamanako.jp/modules/datafile/"
+    if stadium in (6, 8) and kind in ("motor", "boat"):
+        site = {6: "hamanako", 8: "tokoname"}[stadium]
+        base = f"https://www.boatrace-{site}.jp/modules/datafile/"
         return {
-            f"hamanako_{kind}": base if kind == "motor" else base + "?page=index_boat"
+            f"{site}_{kind}": base if kind == "motor" else base + "?page=index_boat"
         }
     if stadium != 24 or kind is not None:
         raise ValueError(
-            "浜名湖は --kind motor または boat を指定してください。大村は両方を一括取得します"
+            "浜名湖・常滑は --kind motor または boat を指定してください。大村は両方を一括取得します"
         )
     base = "https://omurakyotei.jp"
     return {

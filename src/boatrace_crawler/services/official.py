@@ -22,6 +22,7 @@ from boatrace_crawler.parsers.omura import parse_comments, parse_race
 from boatrace_crawler.parsers.open_api.models import JST
 from boatrace_crawler.parsers.period import parse_period
 from boatrace_crawler.parsers.tide import hourly_tides
+from boatrace_crawler.parsers.tokoname import parse_tokoname
 from boatrace_crawler.repositories.attempts import finish, start
 from boatrace_crawler.repositories.daily import STADIUMS
 from boatrace_crawler.repositories.external import save_tides
@@ -109,7 +110,7 @@ def collect_official_page(
                     datetime.combine(day + timedelta(days=1), time.min, JST)
                     .astimezone(UTC)
                     .replace(tzinfo=None)
-                    if page == "omura_comments"
+                    if page in ("omura_comments", "tokoname_comments")
                     else None
                 )
                 existing = session.scalar(
@@ -171,6 +172,24 @@ def collect_official_page(
                     )
                 elif period:
                     save_period(session, parse_period(unpack(body), *period), fid)
+                elif page.startswith("tokoname_"):
+                    ratings, exhibitions, comments = parse_tokoname(
+                        body, day, race, page
+                    )
+                    save_race(
+                        session,
+                        day,
+                        stadium,
+                        page,
+                        race,
+                        fid,
+                        ratings,
+                        exhibitions,
+                        comments,
+                    )
+                    if not (ratings or exhibitions or comments):
+                        status = "no_event"
+                        print(f"{day} 常滑{race}R {page} 未掲載")
                 elif page in (
                     "hamanako_comments",
                     "hamanako_ratings",

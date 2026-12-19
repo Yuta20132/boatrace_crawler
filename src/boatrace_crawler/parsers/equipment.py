@@ -83,6 +83,10 @@ def parse_roster(body: bytes, start: date, kind: Kind) -> list[int]:
 
 
 def parse_hamanako_roster(body: bytes, start: date, kind: Kind) -> list[int]:
+    return parse_site_roster(body, start, kind, 6)
+
+
+def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> list[int]:
     from urllib.parse import parse_qs, urlsplit
 
     doc = BeautifulSoup(body.decode(), "lxml")
@@ -90,17 +94,19 @@ def parse_hamanako_roster(body: bytes, start: date, kind: Kind) -> list[int]:
         "motor": ("モーター", "モーターランキング"),
         "boat": ("ボート", "ボートデータ"),
     }[kind]
-    if (
-        not doc.title
-        or doc.title.get_text(strip=True)
-        != f"ボートレース浜名湖 Official Site - {title}"
-    ):
-        raise ValueError("浜名湖の機材一覧ではありません")
+    prefix = {
+        6: "ボートレース浜名湖 Official Site",
+        8: "ボートレースとこなめ 公式サイト",
+    }[stadium]
+    if stadium == 8 and kind == "motor":
+        title = "モーターデータ"
+    if not doc.title or doc.title.get_text(strip=True) != f"{prefix} - {title}":
+        raise ValueError("対象場の機材一覧ではありません")
     dates = re.findall(
         f"現{label}の使用開始：([0-9]+年[0-9]+月[0-9]+日)", doc.get_text(strip=True)
     )
     if len(dates) != 1 or datetime.strptime(dates[0], "%Y年%m月%d日").date() != start:
-        raise ValueError(f"浜名湖の{label}使用開始日と指定日が一致しません")
+        raise ValueError(f"{label}使用開始日と指定日が一致しません")
     # モーターは同じ機材のランキングが左右に並ぶ。左表のみを対象にする。
     tables = doc.select(
         ".motor-tbl.left table" if kind == "motor" else "table.par-table01"
@@ -109,7 +115,7 @@ def parse_hamanako_roster(body: bytes, start: date, kind: Kind) -> list[int]:
     if len(tables) != 1 or [
         c.get_text(strip=True) for c in tables[0].select("thead th")
     ][index : index + 1] != [label + "番号"]:
-        raise ValueError("浜名湖の番号表が不正です")
+        raise ValueError("機材の番号表が不正です")
     numbers = set()
     for row in tables[0].select("tbody tr"):
         cells = row.select("td")

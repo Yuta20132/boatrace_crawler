@@ -201,6 +201,31 @@ docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boa
 
 他場の計画は[場別ブランチ一覧](document/stadium_branches.md)を参照してください。
 
+## 常滑の独自展示・機力評価・コメント・機材交換（Phase 10）
+
+[対象日の番組](#日別データのdb取り込みphase-34)を取り込んでから実行します。浜名湖対応済みのDBに追加の列は不要です。既定の `--page all` で1Rあたり次の4画面を取得します。
+
+| `--page` | 常滑公式の画面 | 取得元と保存内容 |
+|---|---|---|
+| `race` | [オリジナル展示データ](https://www.boatrace-tokoname.jp/modules/yosou/group-cyokuzen.php?day=20261217&race=3&kind=2&if=1) | `tokoname_race` 一周・まわり足・直線（秒） |
+| `ratings` | [選手成績](https://www.boatrace-tokoname.jp/modules/yosou/group-syussou.php?day=20261217&race=3&if=1) | `tokoname_ratings` 出足・伸足・回足 |
+| `motor` | [モーター履歴](https://www.boatrace-tokoname.jp/modules/yosou/group-yosou.php?day=20261217&race=3&kind=2&if=1) | `tokoname_motor_rating` 今回のモーター評価 |
+| `comments` | [選手コメント](https://www.boatrace-tokoname.jp/modules/yosou/group-syussou.php?day=20261217&race=3&kind=1&if=1) | `tokoname_comments` 前日・直前の選手発言。記者所見と過去欄は除外 |
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 08 --date 2026-12-17 --race 3
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 08 --start-date 2026-12-13 --end-date 2026-12-18
+```
+
+機力評価は取得元ごとに前回値と比較します。コメントの掲載時刻は不明のためNULLです。開催日中にしか取得していないコメントは過去取得で再確認します。原文再処理は単発コマンドに `--page` と `--metadata` を追加し、1レース1画面を指定します。
+
+[モーター](https://www.boatrace-tokoname.jp/modules/datafile/)と[ボート](https://www.boatrace-tokoname.jp/modules/datafile/?page=index_boat)は各一覧の現行使用開始日を指定します。以下の開始日は開発用 `boatrace` の期間外です。現行DDLと24場を登録した専用スキーマで実行してください。
+
+```sh
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 08 --kind motor --start-date 2026-10-06
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 08 --kind boat --start-date 2026-06-29
+```
+
 ## 外部データとコメント解析（Phase 8）
 
 現行DDLと `seed-stadiums` を使用します。以下はホスト側でMySQLへの接続を設定した場合の例です。
