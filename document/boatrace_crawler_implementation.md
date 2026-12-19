@@ -2,9 +2,9 @@
 
 全国24場の日別データを取得し、原文とMySQLに保存する。予測時刻までに利用できた情報を再現しながら、[旧プロジェクト](https://github.com/Yuta20132/boatrace-fastapi)で収集していた番組、展示、結果、払戻、全7賭式のオッズ、選手通算成績を扱う。
 
-- [DB設計書](../schema_document/boatrace_db_design.md)の01〜26は[現行DDL](../schema/boatrace.sql)に対応する。既存表の追加列と27〜35は未適用の設計案。列・キーの正本はDB設計書とし、実装時に新規用DDLと既存DB用の差分SQLをそろえる。
+- [DB設計書](../schema_document/boatrace_db_design.md)の01〜26・35は[現行DDL](../schema/boatrace.sql)に対応する。02・09〜16の追加列と35は[差分SQL](../schema/migrations/002_phase4.sql)にも反映済み。17の追加列と27〜34は設計案。列・キーの正本はDB設計書とし、実装時に新規用DDLと既存DB用の差分SQLをそろえる。
 - Python 3.14、uv、Docker Compose、共有MySQLを使用する。開発はMac、定期実行はUbuntu Serverを想定する。[開発用DBの期間制限](../AGENTS.md#db変更と運用)に従い、ローカルの `boatrace` は開催日が2026-11-01〜2026-12-31のデータに限る。長期検証は別の専用環境で行う。
-- Phase 3.4までの `open-api`、`import-raw`、`seed-stadiums` は実装済み。`inspect-odds` は3連単の原文取得と解析まで。以下のPhase 4以降の新コマンド・オプションは実装予定で、現状は `python -m boatrace_crawler.cli --help` で確認する。
+- Phase 3.4までの `open-api`、`import-raw`、`seed-stadiums` は実装済み。`inspect-odds` は3連単の原文取得と解析まで。Phase 4の `backfill` と `import-raw --source` は[README](../README.md)を参照。以下のPhase 5以降の新コマンド・オプションは実装予定で、現状は `python -m boatrace_crawler.cli --help` で確認する。
 
 ## 旧版の取得範囲と移行先
 
@@ -149,7 +149,7 @@ networks:
     name: ${DOCKER_NETWORK}
 ```
 
-空の専用スキーマに初めて26テーブルを作る場合のみ、DDL権限のあるユーザーで実行する。作成済みの場合は接続とテーブル一覧の確認へ進む。
+空の専用スキーマに初めて27テーブルを作る場合のみ、DDL権限のあるユーザーで実行する。作成済みの場合は接続とテーブル一覧の確認へ進む。
 
 ```bash
 docker compose run --build --rm init-db boatrace.sql
@@ -273,7 +273,7 @@ ORDER BY r.stadium_number;
 
 ## Phase 4　過去データの一括取得
 
-1. 対象年を配信元の対応期間と照合する。2026年時点の例では2025〜2026年を通常API、2022〜2024年を[アーカイブ](https://github.com/boatraceopenapi/api-archive)から取得する。
+1. `--source auto` は暦年全体を含む場合に年別ZIPを選ぶ。残りの日は対象年を配信元の対応期間と照合する。2026年時点の例では2025〜2026年を通常API、2022〜2024年を[アーカイブ](https://github.com/boatraceopenapi/api-archive)から取得する。
 2. 1日、7日、1か月、1年、5年の順に増やす。長期分は年別ZIPから日ごとに取り出し、Phase 3と同じ解析・保存処理に渡す。
 3. 日ごとに処理済み・失敗・未取得を記録する。再開時は正常完了分をスキップし、失敗日を再試行できるようにする。
 4. 開催数、艇数、展示の欠損率、結果未確定数、払戻欠損を集計する。後日取得した最終版は取得当時の締切前データと区別して評価する。
@@ -297,11 +297,11 @@ docker compose run --rm crawler python -m boatrace_crawler.cli backfill \
 | 取得元 | 旧URLと解析対象 | 変換 |
 |---|---|---|
 | programs_v3 | `https://boatraceopenapi.github.io/programs/v3/YYYY/YYYYMMDD.json` の `programs[]`、`boats[]` | stadium_number・number・racer_boat_numberで照合。closed_at、title、subtitle、grade_label、距離、選手・級別・年齢・体重・平均ST・全国当地成績・機材番号と率を09・10へ |
-| results_v2 | `https://boatraceopenapi.github.io/results/v2/YYYY/YYYYMMDD.json` の `results[]`、`race_results[]` | 場・Rとboat_number、登録番号、実進入、着順、ST、本番気象、賭式ごとの組番・金額を12・14〜16へ |
+| results_v2 | `https://boatraceopenapi.github.io/results/v2/YYYY/YYYYMMDD.json` の `results[]`、`boats[]`（旧標本の `race_results[]` も受理） | 場・Rとracer_boat_numberまたはboat_number、登録番号、実進入、着順、ST、本番気象、賭式ごとの組番・金額を12・14〜16へ |
 
-v3の `racer_assigned_boat_number` は機材番号。旧版が勝率へ入れていた `racer_{national,local}_top_1_percent` は単位を確認し、1着率（%）の場合は10の専用列へ入れる。v2の `refunds` も返還艇と払戻配列を構造で区別する。値0を欠損として別名の項目に置き換えない。結果だけで当時の出走選手を復元しない。
+v3の `racer_assigned_boat_number` は機材番号。2026-12-17の936枠で `racer_{national,local}_top_1_percent` は全国・当地ともv1の勝率と一致したため勝率（点）へ入れる。1着率（%）は未確認のためNULL。v2の `refunds` も返還艇と払戻配列を構造で区別する。値0を欠損として別名の項目に置き換えない。結果だけで当時の出走選手を復元しない。
 
-**完了条件**　同じ開催日のv1、旧API、公式HTMLを順序を変えて投入し、固定キーが増えず、各取得元の変更のみ追記される。1場だけの欠損補完と失敗日の再開、同一原文の再処理、締切後に受信した過去版の除外を確認する。
+**完了条件**　同じ開催日のv1、旧API、公式HTML（実ページの取得はPhase 6）を順序を変えて投入し、固定キーが増えず、各取得元の変更のみ追記される。1場だけの欠損補完と失敗日の再開、同一原文の再処理、締切後に受信した過去版の除外を確認する。
 
 ## Phase 5　全7賭式のオッズ収集
 

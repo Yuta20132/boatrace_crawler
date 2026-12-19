@@ -73,13 +73,15 @@ def mark_published(session: Session, fetch_id: int, available_at: datetime) -> N
     )
 
 
-def daily_fetches(session: Session, day: date) -> list[tuple[int, RawSnapshot, bool]]:
+def daily_fetches(
+    session: Session, day: date, source: str = "open_api"
+) -> list[tuple[int, RawSnapshot, bool]]:
     c = source_fetches.c
     query = (
         select(source_fetches)
         .where(
-            c.source_kind == "open_api",
-            c.raw_path.startswith(f"open_api/{day}/", autoescape=True),
+            c.source_kind == source,
+            c.raw_path.startswith(f"{source}/{day}/", autoescape=True),
         )
         .order_by(c.fetched_at_utc, c.id)
     )

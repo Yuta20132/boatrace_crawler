@@ -88,6 +88,8 @@ def _result(block: Object, lanes: set[int]) -> Result | None:
     # 選手名や登録番号だけが掲載されていても結果とはみなさない。
     if (
         result.technique_number is not None
+        or result.technique_label
+        or result.result_status
         or result.remarks
         or result.refund_entries
         or payouts

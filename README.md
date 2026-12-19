@@ -72,9 +72,32 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli import-raw --d
 
 同日の取り込みはMySQLの名前付きロックで直列化します。取得履歴を先に登録し、受信時刻と取得IDの昇順で、1ファイルずつ変更のあった観測と公開時刻を確定します。払戻の訂正は結果一式を再保存します。解析・保存エラー時は後続の公開を止めます。原因を解消して同日の `import-raw` を再実行してください。後続が公開済みの場合は遅延投入を拒否します。過去日の確定版は実際に公開した時刻以降のみ利用可能です。
 
+## 過去の一括取得（Phase 4）
+
+既存26表の環境は先に下記の差分SQLを適用してください。JSTの前日までを両端含みで指定します。開発用のスキーマ名 `boatrace` では、DB書き込み対象を開催日2026-11-01〜2026-12-31に制限します。範囲外の日を含む指定は開始前に拒否します。
+
+```sh
+docker compose build crawler
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill --start-date 2026-12-01 --end-date 2026-12-07
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill --start-date 2026-12-17 --end-date 2026-12-17 --source results_v2
+docker compose run --rm -T crawler python -m boatrace_crawler.cli import-raw --date 2026-12-17 --source results_v2
+```
+
+| `--source` | 取得範囲 |
+|---|---|
+| `auto`（backfillの既定） | 通年は年別ZIP、それ以外は当年・前年をv1、以前を日別アーカイブ |
+| `open_api`（import-rawの既定） | 日別v1。全場共通の1取得 |
+| `archive` | [日別アーカイブ](https://github.com/boatraceopenapi/api-archive)。2020年以降かつ当年と過去6年の先月末まで |
+| `archive_zip` | 2020年から前年まで。1月1日〜12月31日の通年のみ。原文は年初のディレクトリに保存し、全メンバーを同じ取得IDで一括公開 |
+| `programs_v3` / `results_v2` | 旧番組／結果の補完。結果から出走表を作成しない |
+
+同じ範囲で再実行すると、完了済みの取得元・日（ZIPは年）をスキップします。`--force` は再取得です。保存済みの未公開原文は先に再処理し、失敗したらその対象の後続公開を止めます。独立した日を処理してから、失敗があれば非ゼロ終了します。修復後の原文は元のハッシュと一致する必要があります。取得・取り込みの成否は `collection_attempts`、実際の公開時刻は `source_fetches` で確認できます。
+
+表示する件数は今回処理した原文の集計です。`stadium_days` は場数の日別合計、`preview_missing` は展示タイムがない枠の割合、`pending_results` は結果ブロック未掲載数、`missing_payouts` は結果があり払戻明細がないレース数です。未提供の指標は N/A です。過去版の取得日時を締切前に戻す処理はありません。
+
 ## MySQL スキーマ
 
-MySQL 8.0.16 以降の空の専用スキーマに、DDL 権限のあるユーザーで [26 テーブルの定義](schema/boatrace.sql) を適用します。`init-db` は `crawler` と同じ接続設定を使います。対話実行で `DB_PASSWORD` が未設定の場合はパスワードを入力できます。
+MySQL 8.0.16 以降の空の専用スキーマに、DDL 権限のあるユーザーで [27 テーブルの定義](schema/boatrace.sql) を適用します。`init-db` は `crawler` と同じ接続設定を使います。対話実行で `DB_PASSWORD` が未設定の場合はパスワードを入力できます。
 
 ```sh
 docker compose run --build --rm init-db boatrace.sql
@@ -82,6 +105,8 @@ docker compose run --rm crawler python -m boatrace_crawler.cli db-check
 ```
 
 Phase 2 より前に初期化済みの場合は、対象スキーマで [差分 SQL](schema/migrations/001_source_fetch_raw_path.sql) を一度適用します。`source_fetches.raw_path` に 512 文字を超える値や、新しい照合順序（`utf8mb4_bin`）で重複する値がある場合は事前に解消してください。`init-db boatrace.sql` はテーブルやビューがあるスキーマへの適用を拒否します。MySQL の DDL は途中まで適用される場合があるため、初期化に失敗したらテーブル一覧で状態を確認してください。独自のテーブル定義は [例](schema/example.py) のように `metadata` に記述し、`init-db example.py` で作成できます。
+
+Phase 3.4の26表がある場合は、バックアップ後に対象スキーマを選択し、[002_phase4.sql](schema/migrations/002_phase4.sql) を一度だけ適用します。既存行はそのままで、新列はNULL、追加表は空から始まります。新規用DDLには反映済みです。途中で止まった場合は適用済みの列・表を確認し、未適用の文だけを実行してください。
 
 ## ローカルでの確認
 
@@ -94,7 +119,7 @@ uv run pytest
 
 MySQL 統合テストには、初期化済みの専用スキーマ `boatrace_phase2_test` が必要です。そのスキーマへの接続を設定してから `BOATRACE_TEST_MYSQL=1 uv run pytest tests/test_publication.py` で実行します。
 
-Phase 3.4 の統合テストは、空の専用スキーマ `boatrace_phase34_test` を作成してから以下を実行します。DBホスト・ポートと認証情報はテスト用の接続先に合わせてください。初期化は初回のみです。
+Phase 3.4・4 の統合テストは、空の専用スキーマ `boatrace_phase34_test` を作成してから以下を実行します。DBホスト・ポートと認証情報はテスト用の接続先に合わせてください。初期化は初回のみです。
 
 ```sh
 DB_NAME=boatrace_phase34_test uv run python init_db.py schema/boatrace.sql

@@ -17,6 +17,15 @@ class EntryProgram(BaseModel):
     entry_number: Lane
     racer_number: Number | None = Field(None, validation_alias="number")
     racer_name: str | None = Field(None, validation_alias="name", max_length=80)
+    rank_label: str | None = Field(
+        None, validation_alias="rank_number_source", max_length=32
+    )
+    branch_label: str | None = Field(
+        None, validation_alias="branch_number_source", max_length=32
+    )
+    birthplace_label: str | None = Field(
+        None, validation_alias="birthplace_number_source", max_length=32
+    )
     rank_number: Code | None = None
     branch_number: Code | None = None
     birthplace_number: Code | None = None
@@ -63,6 +72,12 @@ class Preview(BaseModel):
 
 class Weather(BaseModel):
     phase: Literal["preview", "result"]
+    weather_label: str | None = Field(
+        None, validation_alias="weather_number_source", max_length=32
+    )
+    wind_direction_label: str | None = Field(
+        None, validation_alias="wind_direction_number_source", max_length=64
+    )
     weather_number: Code | None = None
     wind_speed_mps: Number | None = Field(None, validation_alias="wind_speed")
     wind_direction_number: Code | None = None
@@ -76,6 +91,10 @@ class Weather(BaseModel):
 class EntryResult(BaseModel):
     entry_number: Lane
     racer_number: Number | None = Field(None, validation_alias="number")
+    racer_name: str | None = Field(None, validation_alias="name", max_length=80)
+    accident_info: str | None = None
+    race_time_label: str | None = None
+    race_time_sec: Decimal | None = None
     actual_course: Lane | None = Field(None, validation_alias="course_number")
     actual_st: Timing | None = Field(None, validation_alias="start_timing")
     place_code: Code | None = Field(None, validation_alias="place_number")
@@ -88,6 +107,7 @@ class Payout(BaseModel):
     bet_type: str = Field(min_length=1, max_length=24)
     item_index: Number
     combination: str | None = Field(None, max_length=16)
+    popularity: Number | None = Field(None, ge=1)
     amount_yen: StrictInt | None = Field(
         None, validation_alias="amount", ge=0, le=4294967295
     )
@@ -95,6 +115,10 @@ class Payout(BaseModel):
 
 
 class Result(BaseModel):
+    technique_label: str | None = Field(
+        None, validation_alias="technique_number_source", max_length=32
+    )
+    result_status: str | None = None
     technique_number: Code | None = None
     remarks: str | None = None
     refund_entries: list[Lane] | None = Field(None, validation_alias="refunds")
@@ -104,6 +128,9 @@ class Result(BaseModel):
 
 class RaceProgram(BaseModel):
     closed_at_utc: datetime | None = Field(None, validation_alias="closed_at")
+    grade_label: str | None = Field(
+        None, validation_alias="grade_number_source", max_length=32
+    )
     grade_number: Code | None = None
     title: str | None = Field(None, max_length=255)
     subtitle: str | None = Field(None, max_length=255)

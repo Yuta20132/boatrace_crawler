@@ -87,7 +87,7 @@ def write_metadata(root: Path, snapshot: RawSnapshot) -> None:
             temp.unlink(missing_ok=True)
 
 
-def load_metadata(root: Path, path: Path) -> RawSnapshot:
+def load_metadata(root: Path, path: Path, source: str = "open_api") -> RawSnapshot:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         snapshot = RawSnapshot(
@@ -100,7 +100,7 @@ def load_metadata(root: Path, path: Path) -> RawSnapshot:
         expected = path.relative_to(root).as_posix().removesuffix(".meta.json") + ".gz"
         if (
             snapshot.raw_path != expected
-            or snapshot.source_kind != "open_api"
+            or snapshot.source_kind != source
             or len(snapshot.body_sha256) != 32
             or snapshot.fetched_at_utc.utcoffset() is None
         ):

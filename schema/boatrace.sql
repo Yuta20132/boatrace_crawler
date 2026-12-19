@@ -26,6 +26,8 @@ CREATE TABLE `stadiums` (
   `course_width_m` DECIMAL(7,2) NULL COMMENT '公式水面図のスタートライン位置の幅。位置が不明ならNULL',
   `has_original_exhibition` BOOLEAN NULL COMMENT '場公式の独自計測案内を確認して手動設定。非開催時の空欄は判定に使わない',
   `reference_urls` JSON NULL COMMENT '管理者が確認した公開資料URLを項目別に記録',
+  `official_name` VARCHAR(64) NULL COMMENT '公式場一覧の正式名称',
+  `prefecture` VARCHAR(16) NULL COMMENT '公式場一覧の所在地の都道府県',
   PRIMARY KEY (stadium_number),
   CHECK (stadium_number BETWEEN 1 AND 24)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='APIコード表・各場の公式水面図・管理者設定｜1場';
@@ -121,6 +123,9 @@ CREATE TABLE `race_programs` (
   `distance_m` SMALLINT UNSIGNED NULL COMMENT 'Open API R.distance。距離m',
   `day_number` TINYINT UNSIGNED NULL COMMENT 'Open API R.day_number。節の何日目か',
   `day_label` VARCHAR(32) NULL COMMENT 'Open API R.day_number_source。中止・順延を含む原表記',
+  `grade_label` VARCHAR(32) NULL COMMENT 'Open API R.grade_number_source または programs_v3 grade_label',
+  `is_night` BOOLEAN NULL COMMENT '出走表の夜間開催表示または名称・18時以降のJST締切から推定',
+  `night_basis` VARCHAR(32) NULL COMMENT '夜間判定の根拠 official / inferred',
   PRIMARY KEY (race_id, fetch_id),
   FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
   FOREIGN KEY (race_id) REFERENCES races (id)
@@ -154,6 +159,11 @@ CREATE TABLE `entry_programs` (
   `boat_top_3_percent` DECIMAL(5,2) NULL COMMENT 'Open API E.boat_top_3_percent。百分率で保存（0〜100）',
   `motor_id` BIGINT UNSIGNED NULL COMMENT '場・motor_number・開催日を motors の使用期間と照合。世代が不確実ならNULL',
   `boat_id` BIGINT UNSIGNED NULL COMMENT '場・boat_number・開催日を boats の使用期間と照合。世代が不確実ならNULL',
+  `rank_label` VARCHAR(32) NULL COMMENT 'Open API E.rank_number_source',
+  `branch_label` VARCHAR(32) NULL COMMENT 'Open API E.branch_number_source',
+  `birthplace_label` VARCHAR(32) NULL COMMENT 'Open API E.birthplace_number_source',
+  `national_first_percent` DECIMAL(6,3) NULL COMMENT '番組の全国1着率（%）。勝率は対象外',
+  `local_first_percent` DECIMAL(6,3) NULL COMMENT '番組の当地1着率（%）。勝率は対象外',
   PRIMARY KEY (race_id, entry_number, fetch_id),
   INDEX (racer_number, race_id),
   FOREIGN KEY (race_id, entry_number) REFERENCES race_entries (race_id, entry_number),
@@ -175,6 +185,8 @@ CREATE TABLE `entry_previews` (
   `tilt_deg` DECIMAL(4,2) NULL COMMENT 'Open API P.tilt_adjustment。チルト角度',
   `propeller_label` VARCHAR(16) NULL COMMENT 'Open API P.propeller。新品交換表示',
   `parts` JSON NULL COMMENT 'Open API P.parts。各要素のnumberは部品コード、quantityは個数。配列をそのまま保存',
+  `propeller_changed` BOOLEAN NULL COMMENT '直前情報のプロペラ交換表示',
+  `parts_changed_count` SMALLINT UNSIGNED NULL COMMENT 'Open API P.parts の quantity 合計（個）',
   PRIMARY KEY (race_id, entry_number, fetch_id),
   FOREIGN KEY (race_id, entry_number) REFERENCES race_entries (race_id, entry_number),
   FOREIGN KEY (fetch_id) REFERENCES source_fetches (id)
@@ -190,6 +202,10 @@ CREATE TABLE `race_weather` (
   `wave_height_cm` SMALLINT UNSIGNED NULL COMMENT 'Open API R.{phase}.wave_height。波高',
   `air_temperature_c` DECIMAL(5,2) NULL COMMENT 'Open API R.{phase}.air_temperature。気温',
   `water_temperature_c` DECIMAL(5,2) NULL COMMENT 'Open API R.{phase}.water_temperature。水温',
+  `weather_label` VARCHAR(32) NULL COMMENT 'Open API preview/result.weather_number_source',
+  `wind_direction_label` VARCHAR(64) NULL COMMENT 'Open API preview/result.wind_direction_number_source または公式風向画像',
+  `relative_wind_direction` VARCHAR(32) NULL COMMENT '風向と場別水面方位から相対風向へ変換',
+  `wind_mapping_version` VARCHAR(32) NULL COMMENT '相対風向の変換表の版',
   PRIMARY KEY (race_id, phase, fetch_id),
   FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
   FOREIGN KEY (race_id) REFERENCES races (id)
@@ -203,6 +219,8 @@ CREATE TABLE `race_conditions` (
   `is_shortened` BOOLEAN NULL COMMENT '公式の周回短縮の記載で判定。距離はR.distanceで照合',
   `is_cancelled` BOOLEAN NULL COMMENT '全国公式の当該レース中止告知。結果欠損だけでは判定しない',
   `withdrawn_entries` JSON NULL COMMENT 'informationの欠場告知を対象R・登録番号で出走表と照合し枠番号配列化。対象不明はNULL。当該告知以外の項目はNULL',
+  `race_status` VARCHAR(24) NULL COMMENT '公式告知に基づく開催状態',
+  `status_label` VARCHAR(64) NULL COMMENT '公式告知の原表記',
   PRIMARY KEY (race_id, fetch_id),
   FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
   FOREIGN KEY (race_id) REFERENCES races (id)
@@ -214,6 +232,8 @@ CREATE TABLE `race_results` (
   `technique_number` TINYINT UNSIGNED NULL COMMENT 'Open API R.result.technique_number。決まり手コード',
   `remarks` TEXT NULL COMMENT 'Open API R.result.remarks。返還や同着等の備考',
   `refund_entries` JSON NULL COMMENT 'Open API R.result.refunds。返還艇の枠番配列',
+  `result_status` VARCHAR(24) NULL COMMENT '結果欄の確定・中止・不成立区分',
+  `technique_label` VARCHAR(32) NULL COMMENT 'Open API R.result.technique_number_source',
   PRIMARY KEY (race_id, fetch_id),
   FOREIGN KEY (fetch_id) REFERENCES source_fetches (id),
   FOREIGN KEY (race_id) REFERENCES races (id)
@@ -228,6 +248,10 @@ CREATE TABLE `entry_results` (
   `actual_st` DECIMAL(5,3) NULL COMMENT 'Open API T.start_timing。本番ST',
   `place_code` TINYINT UNSIGNED NULL COMMENT 'Open API T.place_number。1〜6は着順、7以上は事故等のコード',
   `place_label` VARCHAR(32) NULL COMMENT 'Open API T.place_number_source。失格・欠場などの表示原文',
+  `racer_name` VARCHAR(80) NULL COMMENT 'Open API T.name または結果欄の氏名',
+  `accident_info` VARCHAR(64) NULL COMMENT '結果欄の事故区分',
+  `race_time_label` VARCHAR(32) NULL COMMENT 'raceresult 走破タイム欄の原文',
+  `race_time_sec` DECIMAL(8,3) NULL COMMENT 'raceresult 走破タイムの分を60倍し秒に加算（秒）',
   PRIMARY KEY (race_id, entry_number, fetch_id),
   FOREIGN KEY (race_id, fetch_id) REFERENCES race_results (race_id, fetch_id),
   FOREIGN KEY (race_id, entry_number) REFERENCES race_entries (race_id, entry_number),
@@ -242,6 +266,7 @@ CREATE TABLE `payouts` (
   `combination` VARCHAR(16) NULL COMMENT 'Open API R.result.payouts[bet_type][item_index].combination。的中組番。順序と区切り文字を保存',
   `amount_yen` INT UNSIGNED NULL COMMENT 'Open API R.result.payouts[bet_type][item_index].amount。100円あたりの払戻金額',
   `label` VARCHAR(64) NULL COMMENT 'Open API R.result.payouts[bet_type][item_index].label。金額の代わりに表示される不成立等',
+  `popularity` SMALLINT UNSIGNED NULL COMMENT 'raceresult 払戻表の人気順位（位）',
   PRIMARY KEY (race_id, fetch_id, bet_type, item_index),
   FOREIGN KEY (race_id, fetch_id) REFERENCES race_results (race_id, fetch_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Open APIのresult.payouts｜賭式ごとの払戻1件';
@@ -391,3 +416,24 @@ CREATE TABLE `racer_comment_analyses` (
   PRIMARY KEY (fetch_id, item_index, model_version, prompt_hash),
   FOREIGN KEY (fetch_id, item_index) REFERENCES racer_comments (fetch_id, item_index)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='自前のLLM推論｜発言・モデル版・指示版ごとの解析結果';
+
+CREATE TABLE `collection_attempts` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'MySQL AUTO_INCREMENT',
+  `source_kind` VARCHAR(32) NOT NULL COMMENT 'ジョブの取得元識別子',
+  `target` VARCHAR(128) NOT NULL COMMENT '処理対象またはZIP内の日別メンバー名',
+  `status` VARCHAR(24) NOT NULL COMMENT '実行状態 pending / success / no_event / failed / skipped',
+  `target_date` DATE NULL COMMENT '対象開催日または集計基準日（JST）',
+  `stadium_number` TINYINT UNSIGNED NULL COMMENT '対象場番号。全国はNULL',
+  `race_number` TINYINT UNSIGNED NULL COMMENT '対象レース番号',
+  `racer_number` SMALLINT UNSIGNED NULL COMMENT '対象選手の登録番号',
+  `fetch_id` BIGINT UNSIGNED NULL COMMENT '保存した原文の source_fetches.id',
+  `source_url` TEXT NULL COMMENT '試行した取得URL',
+  `started_at_utc` DATETIME(6) NOT NULL COMMENT '試行開始のUTC時計',
+  `finished_at_utc` DATETIME(6) NULL COMMENT '試行終了のUTC時計',
+  `http_status` SMALLINT UNSIGNED NULL COMMENT 'HTTP応答コード',
+  `response_size_bytes` BIGINT UNSIGNED NULL COMMENT 'gzip保存前の本文バイト数',
+  `error_message` TEXT NULL COMMENT '処理段階と秘密情報を含まない失敗理由',
+  PRIMARY KEY (id),
+  INDEX ix_attempt_target (source_kind, target_date, status),
+  FOREIGN KEY (fetch_id) REFERENCES source_fetches (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='クローラーの取得・解析・公開｜処理の1試行';

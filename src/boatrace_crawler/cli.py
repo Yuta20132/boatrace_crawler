@@ -7,7 +7,7 @@ from typing import Annotated
 import httpx
 import typer
 from pydantic import TypeAdapter
-from sqlalchemy import inspect
+from sqlalchemy import inspect, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from boatrace_crawler.clients.base import HttpFetcher
@@ -17,9 +17,10 @@ from boatrace_crawler.database import make_engine, make_sessions
 from boatrace_crawler.parsers.odds import parse_odds
 from boatrace_crawler.parsers.open_api import Race, parse_daily
 from boatrace_crawler.repositories.daily import seed_stadiums as seed
+from boatrace_crawler.repositories.source_fetch import source_fetches
+from boatrace_crawler.services.backfill import plan
 from boatrace_crawler.services.collect_raw import collect_odds, collect_raw
-from boatrace_crawler.services.import_daily import import_day
-from boatrace_crawler.services.publication import register_fetch
+from boatrace_crawler.services.import_daily import check_day, collect_day, import_day
 from boatrace_crawler.storage.raw_storage import read_raw, write_metadata
 
 app = typer.Typer(help="競艇データの取得・接続確認", no_args_is_help=True)
@@ -59,32 +60,24 @@ def fetch_raw(
     except ValueError as exc:
         raise typer.BadParameter("開催日は YYYY-MM-DD で指定してください。") from exc
 
-    snapshot = None
     try:
         root = RawSettings().raw_data_dir
         engine = make_engine(DatabaseSettings())
         try:
             with httpx.Client(follow_redirects=True) as client:
-                snapshot = collect_raw(HttpFetcher(client), root, day)
-            write_metadata(root, snapshot)
-            fetch_id = register_fetch(make_sessions(engine), snapshot)
+                fid, _ = collect_day(
+                    engine, root, day, "open_api", HttpFetcher(client), raw_only=True
+                )
+            with engine.connect() as connection:
+                path = connection.scalar(
+                    select(source_fetches.c.raw_path).where(source_fetches.c.id == fid)
+                )
         finally:
             engine.dispose()
-    except httpx.HTTPStatusError as exc:
-        typer.echo(f"{day}: HTTP {exc.response.status_code}", err=True)
+    except (SQLAlchemyError, ValueError, httpx.HTTPError, OSError) as exc:
+        typer.echo(f"{day} 原文取得失敗 {_reason(exc)}", err=True)
         raise typer.Exit(1) from exc
-    except (httpx.RequestError, OSError, SQLAlchemyError, ValueError) as exc:
-        typer.echo(
-            f"{day}: 原文の取得または登録に失敗しました ({type(exc).__name__})。",
-            err=True,
-        )
-        if isinstance(exc, ValueError):
-            typer.echo(str(exc), err=True)
-        if snapshot is not None:
-            typer.echo(f"保存済み原文 {root / snapshot.raw_path}", err=True)
-        raise typer.Exit(1) from exc
-
-    typer.echo(f"fetch_id={fetch_id} {root / snapshot.raw_path}")
+    typer.echo(f"fetch_id={fid} {root / path}")
 
 
 DayOption = Annotated[
@@ -192,39 +185,113 @@ def seed_stadiums() -> None:
     typer.echo("24場の初期登録を確認しました。")
 
 
-def _import(race_date: str | None, fetch: bool) -> None:
+def _reason(exc: Exception) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    return str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+
+
+def _import(race_date: str | None, fetch: bool, source: str = "open_api") -> None:
     try:
         day = date.fromisoformat(race_date) if race_date is not None else today_jst()
         root = RawSettings().raw_data_dir
-        if fetch:
-            with httpx.Client(follow_redirects=True) as client:
-                snapshot = collect_raw(
-                    HttpFetcher(client), root, day, today=race_date is None
-                )
-            write_metadata(root, snapshot)
-            typer.echo(f"保存済み原文 {root / snapshot.raw_path}")
         engine = make_engine(DatabaseSettings())
         try:
-            ids = import_day(engine, root, day)
+            if fetch:
+                with httpx.Client(follow_redirects=True) as client:
+                    fid, _ = collect_day(
+                        engine,
+                        root,
+                        day,
+                        source,
+                        HttpFetcher(client),
+                        today=race_date is None,
+                        resume=False,
+                    )
+                ids = [fid]
+            else:
+                ids = import_day(engine, root, day, source)
         finally:
             engine.dispose()
     except (SQLAlchemyError, ValueError, httpx.HTTPError, OSError) as exc:
-        reason = type(exc).__name__ if isinstance(exc, SQLAlchemyError) else str(exc)
-        typer.echo(f"取り込み失敗 {reason}", err=True)
+        typer.echo(f"取り込み失敗 {_reason(exc)}", err=True)
         raise typer.Exit(1) from exc
-    typer.echo(f"{day} 公開 {len(ids)} 件 fetch_id={ids}")
+    typer.echo(f"{day} {source} 公開 {len(ids)} 件 fetch_id={ids}")
 
 
 @app.command()
-def import_raw(race_date: DayOption = None) -> None:
-    """取得履歴またはメタデータのある原文を日別に公開する。"""
-    _import(race_date, False)
+def import_raw(race_date: DayOption = None, source: str = "open_api") -> None:
+    """取得履歴またはメタデータのある原文を取得元別に公開する。"""
+    _import(race_date, False, source)
 
 
 @app.command()
 def open_api(race_date: DayOption = None) -> None:
     """Open APIを取得し、同日の未公開分を順番に取り込む。"""
     _import(race_date, True)
+
+
+@app.command()
+def backfill(
+    start_date: Annotated[str, typer.Option()],
+    end_date: Annotated[str, typer.Option()],
+    source: Annotated[
+        str,
+        typer.Option(
+            help="auto / open_api / archive / archive_zip / programs_v3 / results_v2"
+        ),
+    ] = "auto",
+    force: Annotated[bool, typer.Option("--force", help="完了済みも再取得")] = False,
+) -> None:
+    """過去の確定版を日別または年別ZIPで取得し、失敗した対象を再開する。"""
+    failed = skipped = 0
+    try:
+        first, last = date.fromisoformat(start_date), date.fromisoformat(end_date)
+        jobs = list(plan(first, last, source))
+        root = RawSettings().raw_data_dir
+        engine = make_engine(DatabaseSettings())
+        try:
+            check_day(engine, first)
+            check_day(engine, last)
+            with httpx.Client(follow_redirects=True) as client:
+                fetcher = HttpFetcher(client)
+                for day, kind in jobs:
+                    try:
+                        fid, counts = collect_day(
+                            engine, root, day, kind, fetcher, force=force
+                        )
+                    except (
+                        OSError,
+                        ValueError,
+                        SQLAlchemyError,
+                        httpx.HTTPError,
+                    ) as exc:
+                        failed += 1
+                        typer.echo(f"{day} {kind} failed {_reason(exc)}", err=True)
+                        continue
+                    prefix = f"{day} {kind} fetch_id={fid}"
+                    if counts is None:
+                        skipped += 1
+                        typer.echo(f"{prefix} skipped")
+                    else:
+                        rate = (
+                            f"{counts.missing_previews / counts.entries:.2%}"
+                            if counts.entries
+                            and kind not in ("programs_v3", "results_v2")
+                            else "N/A"
+                        )
+                        typer.echo(
+                            f"{prefix} stadium_days={counts.stadium_days} races={counts.races} entries={counts.entries} preview_missing={rate} pending_results={counts.pending_results if kind != 'programs_v3' else 'N/A'} missing_payouts={counts.missing_payouts if kind != 'programs_v3' else 'N/A'}"
+                        )
+        finally:
+            engine.dispose()
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(
+        f"過去版 completed={len(jobs) - failed - skipped} skipped={skipped} failed={failed}"
+    )
+    if failed:
+        raise typer.Exit(1)
 
 
 if __name__ == "__main__":
