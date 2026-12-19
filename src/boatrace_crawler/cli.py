@@ -1,4 +1,6 @@
 import gzip
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date, timedelta
 from itertools import groupby
 from pathlib import Path
@@ -7,20 +9,23 @@ from typing import Annotated
 import httpx
 import typer
 from pydantic import TypeAdapter
-from sqlalchemy import inspect, select
+from sqlalchemy import Engine, inspect, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from boatrace_crawler.clients.base import HttpFetcher
 from boatrace_crawler.clients.official import MEETING_PAGES, RACE_PAGES
 from boatrace_crawler.clients.open_api import today_jst
+from boatrace_crawler.clients.tide import TideKind
 from boatrace_crawler.config import DatabaseSettings, RawSettings
 from boatrace_crawler.database import make_engine, make_sessions
 from boatrace_crawler.odds_types import PAGES
 from boatrace_crawler.parsers.odds import parse_odds
 from boatrace_crawler.parsers.open_api import Race, parse_daily
 from boatrace_crawler.repositories.daily import seed_stadiums as seed
+from boatrace_crawler.repositories.external import Surface, save_surface
 from boatrace_crawler.repositories.odds import targets
 from boatrace_crawler.repositories.source_fetch import source_fetches
+from boatrace_crawler.services.analysis import analyze
 from boatrace_crawler.services.backfill import plan
 from boatrace_crawler.services.collect_odds import collect_page
 from boatrace_crawler.services.collect_raw import collect_odds as fetch_odds
@@ -689,6 +694,77 @@ def collect_equipment(
         raise typer.Exit(1) from exc
     finally:
         engine.dispose()
+
+
+@contextmanager
+def _external_engine() -> Iterator[Engine]:
+    try:
+        engine = make_engine(DatabaseSettings())
+        try:
+            yield engine
+        finally:
+            engine.dispose()
+    except Exception as exc:
+        typer.echo(
+            str(exc) if type(exc) is ValueError else type(exc).__name__, err=True
+        )
+        raise typer.Exit(1) from exc
+
+
+@app.command()
+def collect_tide(
+    race_date: Annotated[str, typer.Option("--date")],
+    stadium: StadiumOption,
+    station: Annotated[str, typer.Option(help="水域を確認した気象庁の地点記号")],
+    kind: Annotated[TideKind, typer.Option()],
+    metadata: Path | None = None,
+) -> None:
+    """気象庁の天文潮位または実測確定値を指定日分登録する。"""
+    day = _day(race_date)
+    with _external_engine() as engine, httpx.Client(headers=HEADERS) as client:
+        fid = collect_official_page(
+            engine,
+            RawSettings().raw_data_dir,
+            HttpFetcher(client),
+            day,
+            stadium,
+            None,
+            f"jma_{kind}_{stadium:02d}",
+            metadata=metadata,
+            tide=(station, kind),
+        )
+    typer.echo(f"{day} 場{stadium} {station} {kind} fetch_id={fid}")
+
+
+@app.command()
+def register_surface(
+    file: Annotated[Path, typer.Option(exists=True, dir_okay=False)],
+) -> None:
+    """公式資料で確認した水面特性と出典をJSONから登録する。"""
+    try:
+        surface = Surface.model_validate_json(file.read_bytes())
+    except ValueError as exc:
+        raise typer.BadParameter("水面資料の場番号・URL・値を確認してください") from exc
+    with _external_engine() as engine, make_sessions(engine).begin() as session:
+        save_surface(session, surface)
+    typer.echo(f"場{surface.stadium_number} 水面特性登録完了")
+
+
+@app.command()
+def analyze_comments(
+    race_date: Annotated[str, typer.Option("--date")],
+    stadium: StadiumOption,
+    model: Annotated[str, typer.Option()],
+    port: Annotated[int, typer.Option(min=1, max=65535)] = 11434,
+) -> None:
+    """ローカルの固定版モデルで公開済み発言を解析する。"""
+    day = _day(race_date)
+    with (
+        _external_engine() as engine,
+        httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client,
+    ):
+        count = analyze(engine, client, day, stadium, model)
+    typer.echo(f"{day} 場{stadium} 解析={count}")
 
 
 if __name__ == "__main__":

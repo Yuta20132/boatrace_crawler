@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from boatrace_crawler.parsers.equipment import KINDS
 from boatrace_crawler.parsers.open_api.models import JST, Race
 from boatrace_crawler.repositories.equipment import generations
+from boatrace_crawler.repositories.external import external_inputs
 from boatrace_crawler.repositories.source_fetch import source_fetches
 
 STADIUMS = "桐生 戸田 江戸川 平和島 多摩川 浜名湖 蒲郡 常滑 津 三国 びわこ 住之江 尼崎 鳴門 丸亀 児島 宮島 徳山 下関 若松 芦屋 福岡 唐津 大村".split()
@@ -341,7 +342,7 @@ def save_daily(
 
 
 def pre_race_observations(
-    session: Session, race_id: int, at: datetime
+    session: Session, race_id: int, at: datetime, *, include_external: bool = False
 ) -> dict[str, list[Row]]:
     """予測時点で公開済みの番組・展示・展示気象を観測単位で返す。"""
     if at.utcoffset() is None:
@@ -414,6 +415,17 @@ def pre_race_observations(
                         if match:
                             row["field_fetch_ids"][field] = match[1]
         result[name] = list(selected.values())
+    if include_external:
+        race = session.execute(
+            text("SELECT stadium_number,race_date FROM races WHERE id=:rid"),
+            dict(rid=race_id),
+        ).one()
+        racers = {entry["racer_number"] for entry in result["entry_programs"]}
+        result.update(
+            external_inputs(
+                session, race.stadium_number, race.race_date, race_id, racers, cutoff
+            )
+        )
     return result
 
 

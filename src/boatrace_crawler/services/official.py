@@ -10,11 +10,14 @@ from sqlalchemy.orm import Session
 
 from boatrace_crawler.clients.base import HttpFetcher
 from boatrace_crawler.clients.official import BASE, official_url, omura_url
+from boatrace_crawler.clients.tide import DATUM, TideKind, tide_url
 from boatrace_crawler.parsers.official import parse_official
 from boatrace_crawler.parsers.omura import parse_comments, parse_race
 from boatrace_crawler.parsers.open_api.models import JST
 from boatrace_crawler.parsers.period import parse_period
+from boatrace_crawler.parsers.tide import hourly_tides
 from boatrace_crawler.repositories.attempts import finish, start
+from boatrace_crawler.repositories.external import save_tides
 from boatrace_crawler.repositories.official import save_official, save_period
 from boatrace_crawler.repositories.omura import save_comments, save_race
 from boatrace_crawler.services.import_daily import check_day
@@ -66,9 +69,16 @@ def collect_official_page(
     *,
     metadata: Path | None = None,
     resume: bool = False,
+    tide: tuple[str, TideKind] | None = None,
     period: tuple[int, int] | None = None,
 ) -> int:
-    if period:
+    if tide:
+        check_day(engine, day)
+        station, kind = tide
+        if not stadium or period or race or page != f"jma_{kind}_{stadium:02d}":
+            raise ValueError("潮位の対象が不正です")
+        url = tide_url(day, station, kind)
+    elif period:
         year, half = period
         if page != "racer_period" or half not in (1, 2) or not 2000 <= year <= 2099:
             raise ValueError("適用期が不正です")
@@ -81,6 +91,8 @@ def collect_official_page(
         )
         url = builder(day, stadium, race, page)
     target = f"{page}:{stadium}:{race}"
+    if tide:
+        target = f"{page}:{station}"
     with job_lock(
         engine, f"official:{engine.url.database}:{day}:{stadium}"
     ) as sessions:
@@ -127,7 +139,11 @@ def collect_official_page(
                     raise ValueError("取得URLまたは対象日が一致しません")
             else:
                 raw = save_raw(
-                    root, page, day, fetcher.get(url), "lzh" if period else "html"
+                    root,
+                    page,
+                    day,
+                    fetcher.get(url),
+                    "txt" if tide else "lzh" if period else "html",
                 )
                 http = 200
                 write_metadata(root, raw)
@@ -138,7 +154,17 @@ def collect_official_page(
 
             def save(session: Session) -> None:
                 nonlocal status
-                if period:
+                if tide:
+                    save_tides(
+                        session,
+                        fid,
+                        stadium,
+                        station,
+                        kind,
+                        DATUM[kind],
+                        hourly_tides(body, day, station),
+                    )
+                elif period:
                     save_period(session, parse_period(unpack(body), *period), fid)
                 elif page == "omura_race":
                     ratings, exhibitions = parse_race(body, day, race)
