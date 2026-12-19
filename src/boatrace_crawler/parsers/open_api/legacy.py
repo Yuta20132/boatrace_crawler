@@ -145,5 +145,5 @@ def parse_legacy(body: bytes, day: date, source: str) -> list[Race]:
                 "racers": {lane: {} for lane in boats},
                 "result": _result(row, boats),
             }
-        races.append(_race(data, day, stadium, number))
+        races.append(_race(data, day, stadium, number, source=source))
     return races

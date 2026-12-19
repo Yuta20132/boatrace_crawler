@@ -25,6 +25,7 @@ from boatrace_crawler.repositories.daily import seed_stadiums as seed
 from boatrace_crawler.repositories.external import Surface, save_surface
 from boatrace_crawler.repositories.odds import targets
 from boatrace_crawler.repositories.source_fetch import source_fetches
+from boatrace_crawler.repositories.wind import backfill_wind_day
 from boatrace_crawler.services.analysis import analyze
 from boatrace_crawler.services.backfill import plan
 from boatrace_crawler.services.collect_odds import collect_page
@@ -709,6 +710,29 @@ def _external_engine() -> Iterator[Engine]:
             str(exc) if type(exc) is ValueError else type(exc).__name__, err=True
         )
         raise typer.Exit(1) from exc
+
+
+@app.command()
+def backfill_wind(
+    start_date: Annotated[str, typer.Option()],
+    end_date: Annotated[str, typer.Option()],
+) -> None:
+    """公開済みの気象から相対風向を補完し、旧版の風向区分も更新する（通信取得なし）。"""
+    first, last = _day(start_date), _day(end_date)
+    if last < first:
+        raise typer.BadParameter("終了日は開始日以降を指定してください")
+    with _external_engine() as engine:
+        check_day(engine, first)
+        check_day(engine, last)
+        sessions = make_sessions(engine)
+        total = 0
+        for offset in range((last - first).days + 1):
+            day = first + timedelta(days=offset)
+            with sessions.begin() as session:
+                count = backfill_wind_day(session, day)
+            total += count
+            typer.echo(f"{day} updated={count}")
+        typer.echo(f"total_updated={total}")
 
 
 @app.command()

@@ -5,6 +5,8 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, StrictInt, field_validator
 
+from boatrace_crawler.parsers.wind import VERSION, classify_wind
+
 Lane = Annotated[StrictInt, Field(ge=1, le=6)]
 Code = Annotated[StrictInt, Field(ge=0, le=255)]
 Number = Annotated[StrictInt, Field(ge=0, le=65535)]
@@ -86,6 +88,15 @@ class Weather(BaseModel):
     water_temperature_c: Value | None = Field(
         None, validation_alias="water_temperature"
     )
+
+    relative_wind_direction: str | None = None
+    wind_mapping_version: str | None = None
+
+    def derive_wind(self, source: str) -> None:
+        self.relative_wind_direction = classify_wind(
+            source, self.wind_direction_number, self.wind_direction_label
+        )
+        self.wind_mapping_version = VERSION if self.relative_wind_direction else None
 
 
 class EntryResult(BaseModel):

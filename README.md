@@ -95,6 +95,16 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli import-raw --d
 
 表示する件数は今回処理した原文の集計です。`stadium_days` は場数の日別合計、`preview_missing` は展示タイムがない枠の割合、`pending_results` は結果ブロック未掲載数、`missing_payouts` は結果があり払戻明細がないレース数です。未提供の指標は N/A です。過去版の取得日時を締切前に戻す処理はありません。
 
+## 全24場の相対風向
+
+[Open API v1の風向コード](https://github.com/boatraceopenapi/api/blob/gh-pages/docs/v1/codes.md)と全国公式の `is-windN` はスタートライン基準です。場別の回転補正は不要です。展示・結果別に `race_weather.relative_wind_direction` に追い風、向かい風、横風、無風を保存します。未判定はNULLです。
+
+取得済み分は次のコマンドで再取得せず補完できます。旧版の多摩川・大村の「向い風」は「向かい風」、左右の横風は「横風」に統一します。原表記、取得・公開時刻は変わりません。
+
+```bash
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-wind --start-date 2026-11-01 --end-date 2026-12-18
+```
+
 ## 全国公式オッズ（Phase 5）
 
 事前に対象日の番組を `open-api` または `backfill` で取り込みます。既存のPhase 4スキーマにはバックアップ後に [003_phase5.sql](schema/migrations/003_phase5.sql) を一度だけ適用してください。既存親は `odds3t`、予定・締切はNULLのままです。
@@ -125,7 +135,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-period
 ```
 
 - `all` は出走表 `racelist`、直前 `beforeinfo`、結果 `raceresult` の3画面です。単独指定もできます。R省略時は1〜12R、未判定のみの場合は登録済みのレースが対象です。期間指定では成功済みの画面をスキップし、`--force` で再取得します。
-- 節単位はRを省略し、月間日程 `meeting_schedule` または初日の分かる出走表の登録後に、前検 `rankingmotor`、得点率 `pointrank`、告知 `information` を個別指定します。前検は取得済みの節をスキップします。欠場・帰郷は日付・R・登録番号を照合できる場合のみ反映します。風向は画像クラスを保持し、場別の方位が未確認なら相対風向はNULLです。
+- 節単位はRを省略し、月間日程 `meeting_schedule` または初日の分かる出走表の登録後に、前検 `rankingmotor`、得点率 `pointrank`、告知 `information` を個別指定します。前検は取得済みの節をスキップします。欠場・帰郷は日付・R・登録番号を照合できる場合のみ反映します。風向は公式の画像クラスも保持します。
 - `collect-period` は適用年と前期1・後期2を指定します。LZHの展開にはmacOSのtarまたはLinuxのbsdtar（Docker同梱）が必要です。開催日のない期別資料は適用期で管理します。
 - どちらのコマンドも同じ対象を指定して `--metadata 原文の.meta.json` で単一画面・ファイルを再処理できます。取得IDと初回公開時刻を維持します。
 

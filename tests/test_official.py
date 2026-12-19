@@ -206,12 +206,7 @@ def test_mysql_official(tmp_path: Path):
     engine.dispose()
 
 
-def test_schedule_boundary_and_wind():
-    from boatrace_crawler.parsers.official import relative_wind
-
-    assert relative_wind(24, "is-wind7") == "追い風"
-    assert relative_wind(5, "is-wind11") == "向い風"
-    assert relative_wind(1, "is-wind7") is None
+def test_schedule_boundary():
     body = """<table><thead><tr><th>場</th><th>30</th><th>1</th><th>2</th><th>3</th></tr></thead>
     <tbody><tr><th><a href="/data/stadium?jcd=24">大村</a></th><td></td>
     <td colspan="2" class="is-gradeColorSG"><a href="/race/raceindex?jcd=24&amp;hd=20261202">選手権</a></td><td></td></tr></tbody></table>""".encode()
