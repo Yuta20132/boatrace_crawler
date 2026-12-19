@@ -1,31 +1,13 @@
 from datetime import date
 
-from bs4 import Tag
-
 from boatrace_crawler.parsers.exhibition import Exhibition, cell_value, decimal_value
 from boatrace_crawler.parsers.omura import Comment, Rating
-from boatrace_crawler.parsers.stadium import motor_number, race_document, racer_number
-
-
-def _comments(group: Tag, lane: int, racer: int) -> list[Comment]:
-    result = []
-    # 過去欄の入れ子の表には同日後続Rの発言も含まれる。
-    for row in group.find_all("tr", recursive=False):
-        tag = row.select_one(":scope > td.tag")
-        content = row.select_one(":scope > td.comment")
-        if not tag or not content:
-            raise ValueError("常滑の選手コメント欄が不正です")
-        label = tag.get_text(strip=True)
-        message = content.get_text(" ", strip=True)
-        if not message or message in ("-", "--", "―", "欠場") or label == "記者":
-            continue
-        kind = {"前日": "before_race", "直前": "update", "前検": "preinspection"}.get(
-            label
-        )
-        if not kind:
-            raise ValueError("常滑のコメント区分が不明です")
-        result.append(Comment(racer, message, kind, None, lane))
-    return result
+from boatrace_crawler.parsers.stadium import (
+    motor_number,
+    race_document,
+    racer_number,
+    tagged_comments,
+)
 
 
 def parse_tokoname(
@@ -125,7 +107,7 @@ def parse_tokoname(
                 )
             )
         elif page == "tokoname_comments":
-            comments.extend(_comments(group, lane, racer))
+            comments.extend(tagged_comments(group, lane, racer))
         elif page == "tokoname_ratings":
             cells = group.select("td.col11")
             marks = {

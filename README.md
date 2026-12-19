@@ -275,6 +275,29 @@ docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boa
 docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 19 --kind boat --start-date 2026-04-29
 ```
 
+## 若松の独自展示・機力評価・コメント・機材交換（Phase 10）
+
+[対象日の番組](#日別データのdb取り込みphase-34)を取り込んでから実行します。既定の `--page all` は1レースにつき次の2画面を取得します。下関対応済みのDBに追加の列は不要です。
+
+| `--page` | 若松公式の画面 | 保存内容 |
+|---|---|---|
+| `race` | [オリジナル展示データ](https://www.wmb.jp/modules/yosou/group-cyokuzen.php?day=20261212&race=1&kind=2&if=1) | 一周・まわり足・直線（秒）。全国共通の展示タイムは除外 |
+| `ratings` または `comments` | [選手成績](https://www.wmb.jp/modules/yosou/group-syussou.php?day=20261212&race=1&if=1) | 出足・伸足・回足の表示記号と対象Rの選手コメントを同じ取得IDで保存。発言日時はNULL |
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 20 --date 2026-12-12 --race 1
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 20 --start-date 2026-12-12 --end-date 2026-12-12
+```
+
+再処理は単発コマンドに `--race`、`--page`、`--metadata` を指定します。取得元は `wakamatsu_race` と `wakamatsu_ratings` です。
+
+2026年12月20日確認時点で、[モーター](https://www.wmb.jp/modules/datafile/)の使用開始日は2026年11月25日、[ボート](https://www.wmb.jp/modules/datafile/?page=index_boat)は2026年6月11日です。ボートは開発用 `boatrace` の対象期間外のため、以下は専用テストスキーマで実行します。
+
+```sh
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 20 --kind motor --start-date 2026-11-25
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 20 --kind boat --start-date 2026-06-11
+```
+
 ## 外部データとコメント解析（Phase 8）
 
 現行DDLと `seed-stadiums` を使用します。以下はホスト側でMySQLへの接続を設定した場合の例です。

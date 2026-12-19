@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 from bs4 import BeautifulSoup, Tag
 
 from boatrace_crawler.parsers.exhibition import cell_value
+from boatrace_crawler.parsers.omura import Comment
 
 
 def race_document(
@@ -67,3 +68,24 @@ def before_rating(group: Tag, lane: int, racer: int) -> BeforeRating:
         raise ValueError("直前気配の評価欄が不正です")
     approach, turn, pit, overall = marks
     return BeforeRating(lane, racer, overall, approach, turn, pit)
+
+
+def tagged_comments(group: Tag, lane: int, racer: int) -> list[Comment]:
+    result = []
+    # 過去欄の入れ子の表には同日後続Rの発言も含まれる。
+    for row in group.find_all("tr", recursive=False):
+        tag = row.select_one(":scope > td.tag")
+        content = row.select_one(":scope > td.comment")
+        if not tag or not content:
+            raise ValueError("選手コメント欄が不正です")
+        label = tag.get_text(strip=True)
+        message = content.get_text(" ", strip=True)
+        if not message or message in ("-", "--", "―", "欠場") or label == "記者":
+            continue
+        kind = {"前日": "before_race", "直前": "update", "前検": "preinspection"}.get(
+            label
+        )
+        if not kind:
+            raise ValueError("コメント区分が不明です")
+        result.append(Comment(racer, message, kind, None, lane))
+    return result

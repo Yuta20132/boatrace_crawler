@@ -99,7 +99,10 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         8: "ボートレースとこなめ 公式サイト",
         13: "ボートレース尼崎 Official Site",
         19: "ボートレース下関 Official Site",
+        20: "ボートレース若松 公式サイト",
     }[stadium]
+    if stadium == 20:
+        title = label + "ランキング"
     if stadium in (8, 19) and kind == "motor":
         title = "モーターデータ"
     if not doc.title or doc.title.get_text(strip=True) != f"{prefix} - {title}":
@@ -132,7 +135,9 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
                 raise ValueError("機材番号リンクがありません")
             number = int(link.get_text(strip=True))
             params = parse_qs(urlsplit(link["href"]).query)
-            if params.get(f"{kind}_no") not in (
+            if stadium == 20 and kind == "motor":
+                check_wakamatsu_motor(link["href"], number)
+            elif params.get(f"{kind}_no") not in (
                 [str(number)],
                 [f"{number:02d}"],
             ) or params.get("page") != [f"index_{kind}_hist"]:
@@ -143,3 +148,11 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
     if not numbers:
         raise ValueError("機材番号が未掲載です")
     return sorted(numbers)
+
+
+def check_wakamatsu_motor(url: str, number: int) -> None:
+    if number <= 0 or url not in (
+        f"https://info.wmb.jp/pc/motor.php?no={number}",
+        f"https://info.wmb.jp/pc/motor.php?no={number:02d}",
+    ):
+        raise ValueError("若松のモーター履歴リンク不一致")
