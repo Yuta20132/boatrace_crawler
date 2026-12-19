@@ -129,6 +129,24 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-period
 - `collect-period` は適用年と前期1・後期2を指定します。LZHの展開にはmacOSのtarまたはLinuxのbsdtar（Docker同梱）が必要です。開催日のない期別資料は適用期で管理します。
 - どちらのコマンドも同じ対象を指定して `--metadata 原文の.meta.json` で単一画面・ファイルを再処理できます。取得IDと初回公開時刻を維持します。
 
+## 大村の独自展示・機力・コメント（Phase 7.1〜7.3）
+
+Phase 7の対象は当面、大村（24）に限定します。他場への展開は、大村の機材交換履歴（Phase 7.4）への対応後に改めて検討します。
+
+Phase 6のDBには [005_phase7.sql](schema/migrations/005_phase7.sql) を一度適用します。日別コメントの対象開催日 `racer_comments.page_date` と検索用索引が加わり、旧行の対象日はNULLです。新規用DDLには反映済みです。
+
+先に番組を取り込んでください。大村（24）の登録済みレースを対象に、スマホ版出走表から枠別の独自展示と機力評価を取得します。展示前は機力のみ保存し、再取得時は前回から変化した枠を表ごとに追記します。
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --date 2026-12-17 --stadium 24 --race 3
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --start-date 2026-12-01 --end-date 2026-12-17 --stadium 24
+```
+
+- 既定の `--page all` は指定R（省略時は登録済み全R）と全選手コメント1日1画面です。`--page race` は出走表のみ、`--page comments` は日別一覧のみでR指定は不要です。
+- コメントは取得ごとに一覧全体を保存します。予測時点までに公開済みの取得IDを選び、レース後の追記を除外してください。発言の対象Rや掲載時刻が不明ならNULLです。過去分の取得・公開時刻も実際の処理時刻です。
+- `backfill-stadium` はJST前日までの期間を両端含みで処理し、番組未登録日と成功済み画面をスキップします。展示前の画面と開催日中にしか取得していないコメントは再取得します。`--force` は成功済みも取得します。
+- 原文再処理は `collect-stadium` に同じ日付と `--page race --race 3` または `--page comments` を指定し、`--metadata` に保存した `.html.meta.json` のパスを渡します。公開済みの取得IDと公開時刻は維持します。
+
 ## MySQL スキーマ
 
 MySQL 8.0.16 以降の空の専用スキーマに、DDL 権限のあるユーザーで [29 テーブルの定義](schema/boatrace.sql) を適用します。`init-db` は `crawler` と同じ接続設定を使います。対話実行で `DB_PASSWORD` が未設定の場合はパスワードを入力できます。
@@ -164,4 +182,10 @@ Phase 6は専用スキーマ `boatrace_phase6_test` に現行DDLを適用し、2
 
 ```sh
 DB_NAME=boatrace_phase6_test BOATRACE_TEST_MYSQL=1 uv run pytest tests/test_official.py
+```
+
+Phase 7は専用スキーマ `boatrace_phase7_test` に現行DDLを適用し、24場を登録後に実行します。
+
+```sh
+DB_NAME=boatrace_phase7_test BOATRACE_TEST_MYSQL=1 uv run pytest tests/test_omura.py
 ```

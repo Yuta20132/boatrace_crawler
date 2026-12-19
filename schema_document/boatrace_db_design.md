@@ -469,6 +469,8 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 **テーブルコメント**　大村公式 CM・OM｜取得ページ内の1発言
 
 `PRIMARY KEY (fetch_id, item_index)`  
+`INDEX (stadium_number, page_date, racer_number)`
+
 `INDEX (racer_number, fetch_id)`  
 `FOREIGN KEY (fetch_id) REFERENCES source_fetches (id)`  
 `FOREIGN KEY (race_id) REFERENCES races (id)`  
@@ -480,6 +482,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 |---|---|---|---|
 | `fetch_id` | BIGINT UNSIGNED | 必須 | この観測の取得時に発行した source_fetches.id |
 | `item_index` | SMALLINT UNSIGNED | 必須 | 取得本文中の発言順にPythonで採番（0始まり） |
+| `page_date` | DATE | NULL可 | 大村CMの過去コメントリンクdayで照合した対象開催日（JST）。発言日時とは別。旧行はNULL |
 | `stadium_number` | TINYINT UNSIGNED | 必須 | CMの取得先設定（大村=24） |
 | `racer_number` | SMALLINT UNSIGNED | 必須 | CMの選手リンクの登録番号。OMなら出走表の枠と登録番号を照合 |
 | `race_id` | BIGINT UNSIGNED | 任意 | 発言の対象レースがページで特定できる場合のraces.id |

@@ -27,3 +27,13 @@ def official_url(day: date, stadium: int, race: int | None, page: str) -> str:
             raise ValueError("R番号が不正です")
         url += f"&rno={race}"
     return url
+
+
+def omura_url(day: date, stadium: int, race: int | None, page: str) -> str:
+    base = "https://omurakyotei.jp/yosou"
+    if stadium == 24:
+        if page == "omura_comments" and race is None:
+            return f"{base}/comment.php?day={day:%Y%m%d}"
+        if page == "omura_race" and race and 1 <= race <= 12:
+            return f"{base}/sp/syussou/?day={day:%Y%m%d}&race={race:02d}"
+    raise ValueError("大村の対象画面またはR番号が不正です")
