@@ -42,6 +42,7 @@ STADIUM_PAGES = {
         "motor": "tokoname_motor_rating",
         "comments": "tokoname_comments",
     },
+    13: {key: f"amagasaki_{key}" for key in ("race", "comments", "ratings", "before")},
     24: {"race": "omura_race", "comments": "omura_comments"},
 }
 STADIUM_SOURCES = {
@@ -51,7 +52,7 @@ STADIUM_SOURCES = {
 
 def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
     if (
-        stadium in (6, 8)
+        stadium in (6, 8, 13)
         and page in STADIUM_PAGES[stadium].values()
         and race
         and 1 <= race <= 12
@@ -60,15 +61,12 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
         base = f"https://www.boatrace-{site}.jp/modules/yosou"
         query = f"day={day:%Y%m%d}&race={race}"
         group, kind = {
-            "hamanako_comments": ("syussou", None),
-            "hamanako_race": ("cyokuzen", 2),
-            "hamanako_ratings": ("yosou", 3),
-            "hamanako_before": ("yosou", 1),
-            "tokoname_race": ("cyokuzen", 2),
-            "tokoname_comments": ("syussou", 1),
-            "tokoname_ratings": ("syussou", None),
-            "tokoname_motor_rating": ("yosou", 2),
-        }[page]
+            "race": ("cyokuzen", 2),
+            "comments": ("syussou", 1 if stadium == 8 else None),
+            "ratings": ("syussou", None) if stadium == 8 else ("yosou", 3),
+            "before": ("yosou", 1),
+            "motor_rating": ("yosou", 2),
+        }[page.removeprefix(site + "_")]
         if kind is not None:
             query += f"&kind={kind}"
         return f"{base}/group-{group}.php?{query}&if=1"
@@ -84,15 +82,15 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
 def equipment_urls(
     start: date, stadium: int = 24, kind: str | None = None
 ) -> dict[str, str]:
-    if stadium in (6, 8) and kind in ("motor", "boat"):
-        site = {6: "hamanako", 8: "tokoname"}[stadium]
+    if stadium in (6, 8, 13) and kind in ("motor", "boat"):
+        site = {6: "hamanako", 8: "tokoname", 13: "amagasaki"}[stadium]
         base = f"https://www.boatrace-{site}.jp/modules/datafile/"
         return {
             f"{site}_{kind}": base if kind == "motor" else base + "?page=index_boat"
         }
     if stadium != 24 or kind is not None:
         raise ValueError(
-            "浜名湖・常滑は --kind motor または boat を指定してください。大村は両方を一括取得します"
+            "浜名湖・常滑・尼崎は --kind motor または boat を指定してください。大村は両方を一括取得します"
         )
     base = "https://omurakyotei.jp"
     return {

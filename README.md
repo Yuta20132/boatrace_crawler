@@ -226,6 +226,31 @@ docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boa
 docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 08 --kind boat --start-date 2026-06-29
 ```
 
+## 尼崎の独自展示・機力評価・コメント・機材交換（Phase 10）
+
+[対象日の番組](#日別データのdb取り込みphase-34)を取り込んでから実行します。浜名湖対応の [007_hamanako.sql](schema/migrations/007_hamanako.sql) 適用済みのDBで利用できます。既定の `--page all` は1レースにつき4画面を取得します。
+
+| `--page` | 尼崎公式の画面 | 保存内容 |
+|---|---|---|
+| `race` | [オリジナル展示データ](https://www.boatrace-amagasaki.jp/modules/yosou/group-cyokuzen.php?day=20261217&race=3&kind=2&if=1) | 一周・まわり足（秒）。直線は非掲載のためNULL |
+| `comments` | [選手成績](https://www.boatrace-amagasaki.jp/modules/yosou/group-syussou.php?day=20261217&race=3&if=1) | 前日・当日の選手発言。記者の目と過去欄は除外 |
+| `ratings` | [モーター評価・履歴](https://www.boatrace-amagasaki.jp/modules/yosou/group-yosou.php?day=20261217&race=3&kind=3&if=1) | 今回の評価画像を表示記号（◎○△×）に変換 |
+| `before` | [直前予想](https://www.boatrace-amagasaki.jp/modules/yosou/group-yosou.php?day=20261217&race=3&kind=1&if=1) | 行き足・回り足・ピット離れ・モーター評価 |
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 13 --date 2026-12-17 --race 3
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 13 --start-date 2026-12-16 --end-date 2026-12-17
+```
+
+取得元は `amagasaki_<page>` です。機力評価は画面ごとに前回値と比較します。コメントは掲載されたRに紐づけ、掲載時刻はNULLとします。「１走後」など本番後と明記された発言は `post_race` として事前予測から除外します。開催日中にしか取得していないコメントは過去取得で再確認します。再処理は単発コマンドに `--page` と `--metadata` を追加し、1レース1画面を指定します。
+
+[モーターランキング](https://www.boatrace-amagasaki.jp/modules/datafile/)と[ボートデータ](https://www.boatrace-amagasaki.jp/modules/datafile/?page=index_boat)の現行使用開始日は2026年12月20日確認時点でともに2026年4月17日です。開発用 `boatrace` の期間外のため、現行DDLと24場を登録した専用スキーマで実行します。
+
+```sh
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 13 --kind motor --start-date 2026-04-17
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 13 --kind boat --start-date 2026-04-17
+```
+
 ## 外部データとコメント解析（Phase 8）
 
 現行DDLと `seed-stadiums` を使用します。以下はホスト側でMySQLへの接続を設定した場合の例です。
