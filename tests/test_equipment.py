@@ -96,6 +96,20 @@ def test_equipment_history():
             fetch("omura_boat", earlier),
             fetch("omura_notice", earlier),
         )
+        # 同じ機番でも浜名湖の交換で大村の使用期間を変更しない。
+        hama_motor = fetch("hamanako_motor", earlier)
+        hama_boat = fetch("hamanako_boat", day)
+        save_generation(
+            session, earlier, "motor", [17], hama_motor, hama_motor, stadium=6
+        )
+        save_generation(session, day, "boat", [19], hama_boat, hama_boat, stadium=6)
+        hama = generations(session, day, stadium=6)
+        assert hama["motor", 17][1] == hama_motor
+        assert hama["boat", 19][1] == hama_boat
+        assert (
+            generations(session, earlier, stadium=6).get(("boat", 19))
+            != hama["boat", 19]
+        )
         old = generations(session, earlier)
         new = generations(session, day)
         assert old["motor", 17][1] == first

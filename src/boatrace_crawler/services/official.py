@@ -9,17 +9,24 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from boatrace_crawler.clients.base import HttpFetcher
-from boatrace_crawler.clients.official import BASE, official_url, omura_url
+from boatrace_crawler.clients.official import (
+    BASE,
+    STADIUM_SOURCES,
+    official_url,
+    stadium_url,
+)
 from boatrace_crawler.clients.tide import DATUM, TideKind, tide_url
+from boatrace_crawler.parsers.hamanako import parse_exhibitions, parse_ratings
 from boatrace_crawler.parsers.official import parse_official
 from boatrace_crawler.parsers.omura import parse_comments, parse_race
 from boatrace_crawler.parsers.open_api.models import JST
 from boatrace_crawler.parsers.period import parse_period
 from boatrace_crawler.parsers.tide import hourly_tides
 from boatrace_crawler.repositories.attempts import finish, start
+from boatrace_crawler.repositories.daily import STADIUMS
 from boatrace_crawler.repositories.external import save_tides
 from boatrace_crawler.repositories.official import save_official, save_period
-from boatrace_crawler.repositories.omura import save_comments, save_race
+from boatrace_crawler.repositories.stadium import save_comments, save_race
 from boatrace_crawler.services.import_daily import check_day
 from boatrace_crawler.services.locking import job_lock
 from boatrace_crawler.services.publication import publish_fetch, register_fetch
@@ -86,9 +93,7 @@ def collect_official_page(
         url = f"{BASE}/static_extra/pc_static/download/data/kibetsu/fan{code}.lzh"
     else:
         check_day(engine, day)
-        builder = (
-            omura_url if page in ("omura_race", "omura_comments") else official_url
-        )
+        builder = stadium_url if page in STADIUM_SOURCES else official_url
         url = builder(day, stadium, race, page)
     target = f"{page}:{stadium}:{race}"
     if tide:
@@ -166,17 +171,35 @@ def collect_official_page(
                     )
                 elif period:
                     save_period(session, parse_period(unpack(body), *period), fid)
-                elif page == "omura_race":
-                    ratings, exhibitions = parse_race(body, day, race)
-                    save_race(session, day, race, fid, ratings, exhibitions)
+                elif page in (
+                    "hamanako_comments",
+                    "hamanako_ratings",
+                    "hamanako_before",
+                ):
+                    ratings, comments = parse_ratings(body, day, race, page)
+                    save_race(
+                        session, day, stadium, page, race, fid, ratings, [], comments
+                    )
+                    if not ratings or (page == "hamanako_comments" and not comments):
+                        status = "no_event"
+                        print(f"{day} 浜名湖{race}R {page} 未掲載")
+                elif page in ("hamanako_race", "omura_race"):
+                    name = STADIUMS[stadium - 1]
+                    if page == "hamanako_race":
+                        ratings, exhibitions = [], parse_exhibitions(body, day, race)
+                    else:
+                        ratings, exhibitions = parse_race(body, day, race)
+                    save_race(
+                        session, day, stadium, page, race, fid, ratings, exhibitions
+                    )
                     if not exhibitions:
                         status = "no_event"
-                        print(f"{day} 大村{race}R 展示未掲載")
+                        print(f"{day} {name}{race}R 展示未掲載")
                     elif any(
                         None in (e.lap_time_sec, e.turn_time_sec, e.straight_time_sec)
                         for e in exhibitions
                     ):
-                        print(f"{day} 大村{race}R 未計測あり")
+                        print(f"{day} {name}{race}R 未計測あり")
                 elif page == "omura_comments":
                     comments = parse_comments(body, day)
                     save_comments(session, day, fid, comments)

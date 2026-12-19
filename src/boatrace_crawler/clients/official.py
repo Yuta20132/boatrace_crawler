@@ -29,17 +29,51 @@ def official_url(day: date, stadium: int, race: int | None, page: str) -> str:
     return url
 
 
-def omura_url(day: date, stadium: int, race: int | None, page: str) -> str:
+STADIUM_PAGES = {
+    6: {
+        "race": "hamanako_race",
+        "comments": "hamanako_comments",
+        "ratings": "hamanako_ratings",
+        "before": "hamanako_before",
+    },
+    24: {"race": "omura_race", "comments": "omura_comments"},
+}
+STADIUM_SOURCES = {
+    source for pages in STADIUM_PAGES.values() for source in pages.values()
+}
+
+
+def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
+    if stadium == 6 and page in STADIUM_PAGES[6].values() and race and 1 <= race <= 12:
+        base = "https://www.boatrace-hamanako.jp/modules/yosou"
+        query = f"day={day:%Y%m%d}&race={race}"
+        if page == "hamanako_comments":
+            return f"{base}/group-syussou.php?{query}&if=1"
+        if page == "hamanako_race":
+            return f"{base}/group-cyokuzen.php?{query}&kind=2&if=1"
+        kind = 3 if page == "hamanako_ratings" else 1
+        return f"{base}/group-yosou.php?{query}&kind={kind}&if=1"
     base = "https://omurakyotei.jp/yosou"
     if stadium == 24:
         if page == "omura_comments" and race is None:
             return f"{base}/comment.php?day={day:%Y%m%d}"
         if page == "omura_race" and race and 1 <= race <= 12:
             return f"{base}/sp/syussou/?day={day:%Y%m%d}&race={race:02d}"
-    raise ValueError("大村の対象画面またはR番号が不正です")
+    raise ValueError("場番号・対象画面またはR番号が不正です")
 
 
-def equipment_urls(start: date) -> dict[str, str]:
+def equipment_urls(
+    start: date, stadium: int = 24, kind: str | None = None
+) -> dict[str, str]:
+    if stadium == 6 and kind in ("motor", "boat"):
+        base = "https://www.boatrace-hamanako.jp/modules/datafile/"
+        return {
+            f"hamanako_{kind}": base if kind == "motor" else base + "?page=index_boat"
+        }
+    if stadium != 24 or kind is not None:
+        raise ValueError(
+            "浜名湖は --kind motor または boat を指定してください。大村は両方を一括取得します"
+        )
     base = "https://omurakyotei.jp"
     return {
         "omura_notice": f"{base}/tenbou_d.php?date={start:%Y%m%d}",

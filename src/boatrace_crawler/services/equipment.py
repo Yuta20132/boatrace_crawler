@@ -5,7 +5,13 @@ from sqlalchemy import Engine, text
 
 from boatrace_crawler.clients.base import HttpFetcher
 from boatrace_crawler.clients.official import equipment_urls
-from boatrace_crawler.parsers.equipment import KINDS, parse_notice, parse_roster
+from boatrace_crawler.parsers.equipment import (
+    KINDS,
+    Kind,
+    parse_hamanako_roster,
+    parse_notice,
+    parse_roster,
+)
 from boatrace_crawler.repositories.attempts import finish
 from boatrace_crawler.repositories.attempts import start as start_attempt
 from boatrace_crawler.repositories.equipment import save_generation
@@ -27,26 +33,33 @@ def collect_equipment(
     fetcher: HttpFetcher,
     start: date,
     metadata: list[Path] | None = None,
+    *,
+    stadium: int = 24,
+    kind: Kind | None = None,
 ) -> dict[str, int]:
     check_day(engine, start)
-    urls = equipment_urls(start)
+    urls = equipment_urls(start, stadium, kind)
     if metadata and len(metadata) != len(urls):
-        raise ValueError("原文は展望・モーター・ボートの順に3件指定してください")
+        raise ValueError(
+            "浜名湖の原文は指定機材の1件です"
+            if stadium == 6
+            else "原文は展望・モーター・ボートの順に3件指定してください"
+        )
     ids = {}
     attempts = {}
     bodies = {}
-    with job_lock(engine, f"equipment:{engine.url.database}:24") as sessions:
+    with job_lock(engine, f"equipment:{engine.url.database}:{stadium}") as sessions:
         try:
             for i, (source, url) in enumerate(urls.items()):
                 with sessions.begin() as session:
                     attempts[source] = start_attempt(
-                        session, source, start, f"{source}:24", url
+                        session, source, start, f"{source}:{stadium}", url
                     )
                     session.execute(
                         text(
-                            "UPDATE collection_attempts SET stadium_number=24 WHERE id=:id"
+                            "UPDATE collection_attempts SET stadium_number=:stadium WHERE id=:id"
                         ),
-                        dict(id=attempts[source]),
+                        dict(id=attempts[source], stadium=stadium),
                     )
                 if metadata:
                     raw = load_metadata(root, metadata[i], source)
@@ -60,25 +73,33 @@ def collect_equipment(
                     write_metadata(root, raw)
                 ids[source] = register_fetch(sessions, raw)
                 bodies[source] = read_raw(root, raw)
-            parse_notice(bodies["omura_notice"], start)
-            rosters = {
-                kind: parse_roster(bodies[f"omura_{kind}"], start, kind)
-                for kind in KINDS
-            }
-            # 告知と両成績表の3原文を同時に公開する。
+            if stadium == 6 and kind is not None:
+                # 浜名湖は機材別に使用開始日と現行番号が同じ資料に掲載される。
+                notice = f"hamanako_{kind}"
+                rosters = {
+                    kind: (notice, parse_hamanako_roster(bodies[notice], start, kind))
+                }
+            else:
+                notice = "omura_notice"
+                parse_notice(bodies[notice], start)
+                rosters = {
+                    k: (f"omura_{k}", parse_roster(bodies[f"omura_{k}"], start, k))
+                    for k in KINDS
+                }
             with sessions.begin() as session:
                 published = [is_published(session, fid) for fid in ids.values()]
                 if any(published) and not all(published):
                     raise ValueError("公開済みと未公開の原文が混在しています")
                 if not any(published):
-                    for kind in KINDS:
+                    for k, (source, numbers) in rosters.items():
                         save_generation(
                             session,
                             start,
-                            kind,
-                            rosters[kind],
-                            ids[f"omura_{kind}"],
-                            ids["omura_notice"],
+                            k,
+                            numbers,
+                            ids[source],
+                            ids[notice],
+                            stadium=stadium,
                         )
                     now = datetime.now(UTC).replace(tzinfo=None)
                     for fid in ids.values():
