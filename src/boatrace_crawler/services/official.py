@@ -1,7 +1,7 @@
 import shutil
 import subprocess
 import sys
-from datetime import date
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 import httpx
@@ -9,11 +9,14 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from boatrace_crawler.clients.base import HttpFetcher
-from boatrace_crawler.clients.official import BASE, official_url
+from boatrace_crawler.clients.official import BASE, official_url, omura_url
 from boatrace_crawler.parsers.official import parse_official
+from boatrace_crawler.parsers.omura import parse_comments, parse_race
+from boatrace_crawler.parsers.open_api.models import JST
 from boatrace_crawler.parsers.period import parse_period
 from boatrace_crawler.repositories.attempts import finish, start
 from boatrace_crawler.repositories.official import save_official, save_period
+from boatrace_crawler.repositories.omura import save_comments, save_race
 from boatrace_crawler.services.import_daily import check_day
 from boatrace_crawler.services.locking import job_lock
 from boatrace_crawler.services.publication import publish_fetch, register_fetch
@@ -73,7 +76,10 @@ def collect_official_page(
         url = f"{BASE}/static_extra/pc_static/download/data/kibetsu/fan{code}.lzh"
     else:
         check_day(engine, day)
-        url = official_url(day, stadium, race, page)
+        builder = (
+            omura_url if page in ("omura_race", "omura_comments") else official_url
+        )
+        url = builder(day, stadium, race, page)
     target = f"{page}:{stadium}:{race}"
     with job_lock(
         engine, f"official:{engine.url.database}:{day}:{stadium}"
@@ -81,9 +87,17 @@ def collect_official_page(
         with sessions.begin() as session:
             params = dict(page=page, target=target, day=day, s=stadium, r=race)
             if resume and not metadata:
+                # 当日途中のコメントを過去日の最終取得として扱わない。
+                params["after"] = (
+                    datetime.combine(day + timedelta(days=1), time.min, JST)
+                    .astimezone(UTC)
+                    .replace(tzinfo=None)
+                    if page == "omura_comments"
+                    else None
+                )
                 existing = session.scalar(
                     text(
-                        """SELECT a.fetch_id FROM collection_attempts a JOIN source_fetches f ON a.fetch_id=f.id WHERE a.target=:target AND a.target_date=:day AND a.source_kind=:page AND a.status='success' AND f.available_at_utc IS NOT NULL LIMIT 1"""
+                        """SELECT a.fetch_id FROM collection_attempts a JOIN source_fetches f ON a.fetch_id=f.id WHERE a.target=:target AND a.target_date=:day AND a.source_kind=:page AND a.status='success' AND f.available_at_utc IS NOT NULL AND (:after IS NULL OR f.fetched_at_utc >= :after) ORDER BY f.fetched_at_utc DESC,f.id DESC LIMIT 1"""
                     ),
                     params,
                 )
@@ -126,6 +140,22 @@ def collect_official_page(
                 nonlocal status
                 if period:
                     save_period(session, parse_period(unpack(body), *period), fid)
+                elif page == "omura_race":
+                    ratings, exhibitions = parse_race(body, day, race)
+                    save_race(session, day, race, fid, ratings, exhibitions)
+                    if not exhibitions:
+                        status = "no_event"
+                        print(f"{day} 大村{race}R 展示未掲載")
+                    elif any(
+                        None in (e.lap_time_sec, e.turn_time_sec, e.straight_time_sec)
+                        for e in exhibitions
+                    ):
+                        print(f"{day} 大村{race}R 未計測あり")
+                elif page == "omura_comments":
+                    comments = parse_comments(body, day)
+                    save_comments(session, day, fid, comments)
+                    if not comments:
+                        status = "no_event"
                 else:
                     obs = parse_official(body, day, stadium, race, page)
                     if (page == "raceresult" and not obs.race.result) or (

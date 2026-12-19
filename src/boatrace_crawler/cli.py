@@ -25,6 +25,9 @@ from boatrace_crawler.services.backfill import plan
 from boatrace_crawler.services.collect_odds import collect_page
 from boatrace_crawler.services.collect_raw import collect_odds as fetch_odds
 from boatrace_crawler.services.collect_raw import collect_raw
+from boatrace_crawler.services.equipment import (
+    collect_equipment as collect_omura_equipment,
+)
 from boatrace_crawler.services.import_daily import check_day, collect_day, import_day
 from boatrace_crawler.services.official import collect_official_page, unclassified
 from boatrace_crawler.storage.raw_storage import read_raw, write_metadata
@@ -549,6 +552,140 @@ def collect_period(
             typer.echo(f"{year}年{half}期 fetch_id={fid}")
     except Exception as exc:
         typer.echo(f"期別成績取得失敗 {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+    finally:
+        engine.dispose()
+
+
+StadiumPage = Annotated[str, typer.Option(help="all / race / comments")]
+
+
+def _stadium_jobs(
+    first: date,
+    last: date,
+    stadium: int,
+    race: int | None,
+    page: str,
+    metadata: Path | None,
+    backfill: bool,
+    force: bool,
+) -> None:
+    if (
+        stadium != 24
+        or first > last
+        or page not in ("all", "race", "comments")
+        or (race and page == "comments")
+    ):
+        raise typer.BadParameter("大村（24）の期間・画面・R番号を確認してください")
+    if backfill and last >= today_jst():
+        raise typer.BadParameter("過去取得はJST前日までです")
+    if metadata and (page == "all" or (page == "race" and not race)):
+        raise typer.BadParameter("原文は単一画面で指定してください")
+    engine = make_engine(DatabaseSettings())
+    failed = False
+    root = RawSettings().raw_data_dir
+    sessions = make_sessions(engine)
+    try:
+        check_day(engine, first)
+        check_day(engine, last)
+        with httpx.Client(headers=HEADERS) as client:
+            fetcher = HttpFetcher(client)
+            for offset in range((last - first).days + 1):
+                day = first + timedelta(days=offset)
+                numbers = [race]
+                if backfill or (not race and page != "comments"):
+                    with sessions() as session:
+                        numbers = [r.race for r in targets(session, day, stadium, race)]
+                    if not numbers:
+                        typer.echo(f"{day} 大村 対象番組なし")
+                        if not backfill:
+                            failed = True
+                        continue
+                jobs = (
+                    [] if page == "comments" else [("omura_race", n) for n in numbers]
+                )
+                if page != "race":
+                    jobs.append(("omura_comments", None))
+                for source, n in jobs:
+                    label = f"{day} 大村 {n}R {source}" if n else f"{day} 大村 {source}"
+                    try:
+                        fid = collect_official_page(
+                            engine,
+                            root,
+                            fetcher,
+                            day,
+                            stadium,
+                            n,
+                            source,
+                            metadata=metadata,
+                            resume=backfill and not force,
+                        )
+                        typer.echo(f"{label} fetch_id={fid}")
+                    except Exception as exc:
+                        failed = True
+                        typer.echo(
+                            f"{label} {type(exc).__name__} {str(exc) if type(exc) is ValueError else ''}",
+                            err=True,
+                        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    finally:
+        engine.dispose()
+    if failed:
+        raise typer.Exit(1)
+
+
+@app.command()
+def collect_stadium(
+    race_date: DayOption = None,
+    stadium: StadiumOption = 24,
+    race: RaceOption = None,
+    page: StadiumPage = "all",
+    metadata: Path | None = None,
+) -> None:
+    """大村の独自展示・機力評価と日別コメントを収集または再処理する。"""
+    day = _day(race_date)
+    _stadium_jobs(day, day, stadium, race, page, metadata, False, False)
+
+
+@app.command()
+def backfill_stadium(
+    start_date: Annotated[str, typer.Option()],
+    end_date: Annotated[str, typer.Option()],
+    stadium: StadiumOption = 24,
+    race: RaceOption = None,
+    page: StadiumPage = "all",
+    force: ForceOption = False,
+) -> None:
+    """登録済みの大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
+    _stadium_jobs(
+        _day(start_date), _day(end_date), stadium, race, page, None, True, force
+    )
+
+
+@app.command()
+def collect_equipment(
+    start_date: Annotated[str, typer.Option(help="一斉交換の節初日 YYYY-MM-DD")],
+    stadium: StadiumOption = 24,
+    metadata: Annotated[
+        list[Path] | None, typer.Option(help="展望・モーター・ボートの順に3回指定")
+    ] = None,
+) -> None:
+    """大村の交換告知と機材成績表を照合して使用世代を登録する。"""
+    if stadium != 24:
+        raise typer.BadParameter("機材世代の取得は大村（24）のみです")
+    day = _day(start_date)
+    engine = make_engine(DatabaseSettings())
+    try:
+        with httpx.Client(headers=HEADERS) as client:
+            ids = collect_omura_equipment(
+                engine, RawSettings().raw_data_dir, HttpFetcher(client), day, metadata
+            )
+        typer.echo(f"{day} 大村 機材 fetch_id={ids}")
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    except Exception as exc:
+        typer.echo(f"{day} 大村 機材取得失敗 {type(exc).__name__}", err=True)
         raise typer.Exit(1) from exc
     finally:
         engine.dispose()

@@ -147,6 +147,8 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 `PRIMARY KEY (id)`  
 `UNIQUE (stadium_number, motor_number, usage_start_date)`  
 `FOREIGN KEY (fetch_id) REFERENCES source_fetches (id)`  
+`FOREIGN KEY (notice_fetch_id) REFERENCES source_fetches (id)`
+
 `FOREIGN KEY (end_fetch_id) REFERENCES source_fetches (id)`  
 `FOREIGN KEY (stadium_number) REFERENCES stadiums (stadium_number)`
 
@@ -158,6 +160,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 | `usage_start_date` | DATE | 必須 | 場公式の使用開始日または新機材使用開始節の初日。確認できた世代のみ作成 |
 | `usage_end_date` | DATE | 任意 | 公式の最終使用日を含む。連続切替が確認できれば次世代開始日の前日 |
 | `fetch_id` | BIGINT UNSIGNED | 必須 | 原資料を取得した source_fetches.id |
+| `notice_fetch_id` | BIGINT UNSIGNED | 任意 | 大村公式の展望で一斉交換を確認した source_fetches.id。旧行はNULL |
 | `end_fetch_id` | BIGINT UNSIGNED | 任意 | 終了日を裏付ける交換告知の source_fetches.id |
 
 ## 06　`boats`
@@ -167,6 +170,8 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 `PRIMARY KEY (id)`  
 `UNIQUE (stadium_number, boat_number, usage_start_date)`  
 `FOREIGN KEY (fetch_id) REFERENCES source_fetches (id)`  
+`FOREIGN KEY (notice_fetch_id) REFERENCES source_fetches (id)`
+
 `FOREIGN KEY (end_fetch_id) REFERENCES source_fetches (id)`  
 `FOREIGN KEY (stadium_number) REFERENCES stadiums (stadium_number)`
 
@@ -178,6 +183,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 | `usage_start_date` | DATE | 必須 | 場公式の使用開始日または新機材使用開始節の初日。確認できた世代のみ作成 |
 | `usage_end_date` | DATE | 任意 | 公式の最終使用日を含む。連続切替が確認できれば次世代開始日の前日 |
 | `fetch_id` | BIGINT UNSIGNED | 必須 | 原資料を取得した source_fetches.id |
+| `notice_fetch_id` | BIGINT UNSIGNED | 任意 | 大村公式の展望で一斉交換を確認した source_fetches.id。旧行はNULL |
 | `end_fetch_id` | BIGINT UNSIGNED | 任意 | 終了日を裏付ける交換告知の source_fetches.id |
 
 ## 07　`races`
@@ -469,6 +475,8 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 **テーブルコメント**　大村公式 CM・OM｜取得ページ内の1発言
 
 `PRIMARY KEY (fetch_id, item_index)`  
+`INDEX (stadium_number, page_date, racer_number)`
+
 `INDEX (racer_number, fetch_id)`  
 `FOREIGN KEY (fetch_id) REFERENCES source_fetches (id)`  
 `FOREIGN KEY (race_id) REFERENCES races (id)`  
@@ -480,6 +488,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 |---|---|---|---|
 | `fetch_id` | BIGINT UNSIGNED | 必須 | この観測の取得時に発行した source_fetches.id |
 | `item_index` | SMALLINT UNSIGNED | 必須 | 取得本文中の発言順にPythonで採番（0始まり） |
+| `page_date` | DATE | NULL可 | 大村CMの過去コメントリンクdayで照合した対象開催日（JST）。発言日時とは別。旧行はNULL |
 | `stadium_number` | TINYINT UNSIGNED | 必須 | CMの取得先設定（大村=24） |
 | `racer_number` | SMALLINT UNSIGNED | 必須 | CMの選手リンクの登録番号。OMなら出走表の枠と登録番号を照合 |
 | `race_id` | BIGINT UNSIGNED | 任意 | 発言の対象レースがページで特定できる場合のraces.id |

@@ -1,0 +1,82 @@
+import re
+from datetime import date, datetime
+from typing import Literal
+
+from bs4 import BeautifulSoup
+
+type Kind = Literal["motor", "boat"]
+KINDS: tuple[Kind, ...] = ("motor", "boat")
+
+
+def parse_notice(body: bytes, start: date) -> None:
+    doc = BeautifulSoup(body.decode(), "lxml")
+    title = f"{start:%Y/%m/%d}の展望"
+    heading = doc.select_one(".midashi")
+    article = doc.select_one(".nextrace_tenbou")
+    if not (
+        doc.title
+        and "ボートレース大村" in doc.title.get_text()
+        and heading
+        and heading.get_text(strip=True) == title
+        and article
+    ):
+        raise ValueError("大村の展望の日付または掲載欄が不正です")
+    # 一部の機材交換や次節の予定を全機入れ替えと誤認しない。
+    if not re.search(
+        r"(?:^|。)今節から新(?:エンジン|モーター)、新ボートが使用される。",
+        "".join(article.get_text().split()),
+    ):
+        raise ValueError("今節のモーター・ボート一斉交換を確認できません")
+
+
+def parse_roster(body: bytes, start: date, kind: Kind) -> list[int]:
+    doc = BeautifulSoup(body.decode(), "lxml")
+    label = {"motor": "モーター", "boat": "ボート"}[kind]
+    if (
+        not doc.title
+        or "ボートレース大村" not in doc.title.get_text()
+        or not doc.title.get_text(strip=True).endswith(label + "成績表")
+    ):
+        raise ValueError(f"大村の{label}成績表ではありません")
+    note = doc.select_one("#datacomment")
+    match = re.search(
+        r"令和(元|\d+)年(\d+)月(\d+)日からの通算成績",
+        note.get_text(strip=True) if note else "",
+    )
+    if (
+        not match
+        or date(2018 + int(match[1].replace("元", "1")), int(match[2]), int(match[3]))
+        != start
+    ):
+        raise ValueError(f"{label}の通算開始日と交換日が一致しません")
+    tables = [
+        t
+        for t in doc.select("table")
+        if [h.get_text(strip=True) for h in t.select("th")[:2]] == ["No.", "算出期間"]
+    ]
+    if len(tables) != 1:
+        raise ValueError("機材の一覧表が不正です")
+    rows = tables[0].select("tr")[2:]
+    numbers = set()
+    for row, detail in zip(rows[::2], rows[1::2], strict=True):
+        cells = row.select("td")
+        if (
+            len(cells) < 2
+            or cells[0].get("rowspan") != "2"
+            or len(detail.select("td")) != 3
+        ):
+            raise ValueError("機材明細の構成が不正です")
+        number = int(cells[0].get_text(strip=True))
+        if not 1 <= number <= 65535 or number in numbers:
+            raise ValueError("機材番号の範囲外または重複です")
+        # 個別の初出走は節初日より遅い場合がある。算出期間の末日は廃止日ではない。
+        first, last = [
+            datetime.strptime(x.strip(), "%Y/%m/%d").date()
+            for x in re.split("[〜～]", cells[1].get_text(strip=True))
+        ]
+        if not start <= first <= last:
+            raise ValueError("機材の算出期間が不正です")
+        numbers.add(number)
+    if not numbers:
+        raise ValueError("機材番号が未掲載です")
+    return sorted(numbers)
