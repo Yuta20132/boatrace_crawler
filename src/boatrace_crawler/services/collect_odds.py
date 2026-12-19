@@ -1,0 +1,109 @@
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import httpx
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from boatrace_crawler.clients.base import HttpFetcher
+from boatrace_crawler.clients.official import odds_url
+from boatrace_crawler.parsers.odds import parse_odds
+from boatrace_crawler.repositories.attempts import finish, start
+from boatrace_crawler.repositories.odds import Target, deadline, existing, save_odds
+from boatrace_crawler.services.collect_raw import collect_odds
+from boatrace_crawler.services.import_daily import check_day
+from boatrace_crawler.services.locking import job_lock
+from boatrace_crawler.services.publication import publish_fetch, register_fetch
+from boatrace_crawler.storage.raw_storage import load_metadata, read_raw, write_metadata
+
+OFFSETS = (10, 5, 1)
+
+
+def due(close: datetime | None, now: datetime) -> datetime | None:
+    if close:
+        for minutes in OFFSETS:
+            slot = close - timedelta(minutes=minutes)
+            if slot <= now < slot + timedelta(minutes=1):
+                return slot
+    return None
+
+
+def collect_page(
+    engine: Engine,
+    root: Path,
+    fetcher: HttpFetcher,
+    target: Target,
+    page: str,
+    mode: str,
+    *,
+    force: bool = False,
+    metadata: Path | None = None,
+) -> tuple[int | None, int]:
+    """取得IDと新規明細数。対象時間外は (None, 0) を返す。"""
+    day, stadium, race = target.day, target.stadium, target.race
+    check_day(engine, day)
+    url = odds_url(day, stadium, race, page)
+    if mode not in ("closing", "live", "scheduled") or (
+        mode == "scheduled" and (force or metadata)
+    ):
+        raise ValueError("予定収集は再取得・手動原文指定に対応していません")
+    with job_lock(engine, f"odds:{engine.url.database}:{target.id}:{page}") as sessions:
+        raw = load_metadata(root, metadata, page) if metadata else None
+        if raw and raw.source_url != url:
+            raise ValueError("取得URLが対象と一致しません")
+        now = (
+            raw.fetched_at_utc.astimezone(UTC) if raw else datetime.now(UTC)
+        ).replace(tzinfo=None)
+        with sessions.begin() as session:
+            close = deadline(session, target.id, now)
+            slot = due(close, now) if mode == "scheduled" else None
+            if mode == "scheduled" and slot is None:
+                return None, 0
+            if mode != "live" and not force and not raw:
+                cached = existing(session, target.id, page, slot, close)
+                if cached:
+                    return cached, 0
+            attempt = start(session, page, day, f"{mode}:{stadium:02d}:{race}R", url)
+        fid = http = size = None
+        try:
+            if raw is None:
+                raw = collect_odds(fetcher, root, day, stadium, race, page)
+                http = 200
+                write_metadata(root, raw)
+            fid = register_fetch(sessions, raw)
+            body = read_raw(root, raw)
+            size = len(body)
+            snapshot = parse_odds(body, day, stadium, race, page)
+            if snapshot.is_closing is not (mode == "closing"):
+                raise ValueError(f"{mode} とオッズの発売状態が一致しません")
+            received = raw.fetched_at_utc.astimezone(UTC).replace(tzinfo=None)
+            if mode != "closing" and (
+                close is None or received >= close or (slot and received < slot)
+            ):
+                raise ValueError("締切前の受信を確認できません")
+
+            def save(session: Session) -> None:
+                save_odds(session, target.id, fid, page, snapshot, slot, close)
+                finish(session, attempt, "success", fid=fid, http=http, size=size)
+
+            if publish_fetch(sessions, fid, save):
+                return fid, len(snapshot.entries)
+            with sessions.begin() as session:
+                finish(session, attempt, "skipped", fid=fid, size=size)
+            return fid, 0
+        except Exception as exc:
+            if isinstance(exc, httpx.HTTPStatusError):
+                http = exc.response.status_code
+            with sessions.begin() as session:
+                finish(
+                    session,
+                    attempt,
+                    "failed",
+                    fid=fid,
+                    http=http,
+                    size=size,
+                    error=str(exc)[:500]
+                    if isinstance(exc, ValueError)
+                    else type(exc).__name__,
+                )
+            raise

@@ -15,7 +15,12 @@ def collect_raw(
 
 
 def collect_odds(
-    fetcher: HttpFetcher, root: Path, day: date, stadium: int, race: int
+    fetcher: HttpFetcher,
+    root: Path,
+    day: date,
+    stadium: int,
+    race: int,
+    page: str = "odds3t",
 ) -> RawSnapshot:
-    fetched = fetcher.get(odds_url(day, stadium, race))
-    return save_raw(root, "odds3t", day, fetched, "html")
+    fetched = fetcher.get(odds_url(day, stadium, race, page))
+    return save_raw(root, page, day, fetched, "html")

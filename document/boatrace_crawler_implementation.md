@@ -2,9 +2,9 @@
 
 全国24場の日別データを取得し、原文とMySQLに保存する。予測時刻までに利用できた情報を再現しながら、[旧プロジェクト](https://github.com/Yuta20132/boatrace-fastapi)で収集していた番組、展示、結果、払戻、全7賭式のオッズ、選手通算成績を扱う。
 
-- [DB設計書](../schema_document/boatrace_db_design.md)の01〜26・35は[現行DDL](../schema/boatrace.sql)に対応する。02・09〜16の追加列と35は[差分SQL](../schema/migrations/002_phase4.sql)にも反映済み。17の追加列と27〜34は設計案。列・キーの正本はDB設計書とし、実装時に新規用DDLと既存DB用の差分SQLをそろえる。
+- [DB設計書](../schema_document/boatrace_db_design.md)の01〜27・35は[現行DDL](../schema/boatrace.sql)に対応する。02・09〜16の追加列と35は[差分SQL](../schema/migrations/002_phase4.sql)にも反映済み。17の追加列と27は[Phase 5差分](../schema/migrations/003_phase5.sql)に反映済み。28〜34は設計案。列・キーの正本はDB設計書とし、実装時に新規用DDLと既存DB用の差分SQLをそろえる。
 - Python 3.14、uv、Docker Compose、共有MySQLを使用する。開発はMac、定期実行はUbuntu Serverを想定する。[開発用DBの期間制限](../AGENTS.md#db変更と運用)に従い、ローカルの `boatrace` は開催日が2026-11-01〜2026-12-31のデータに限る。長期検証は別の専用環境で行う。
-- Phase 3.4までの `open-api`、`import-raw`、`seed-stadiums` は実装済み。`inspect-odds` は3連単の原文取得と解析まで。Phase 4の `backfill` と `import-raw --source` は[README](../README.md)を参照。以下のPhase 5以降の新コマンド・オプションは実装予定で、現状は `python -m boatrace_crawler.cli --help` で確認する。
+- Phase 3.4までの `open-api`、`import-raw`、`seed-stadiums` は実装済み。Phase 5の `inspect-odds`、`collect-odds`、`backfill-odds` は全7賭式に対応。Phase 4の `backfill` と `import-raw --source` は[README](../README.md)を参照。以下のPhase 6以降の新コマンド・オプションは実装予定で、現状は `python -m boatrace_crawler.cli --help` で確認する。
 
 ## 旧版の取得範囲と移行先
 
@@ -328,7 +328,7 @@ flowchart TD
     F --> G["親と明細を一括保存"]
 ```
 
-- 取得予定時刻・実際の取得時刻・ページの更新時刻は区別する。DB設計書17の追加案に従い、race_id・page_kind・scheduled_at_utcの組に一意制約を付ける。失敗時や締切変更時の再判定も行う。
+- 取得予定時刻・実際の取得時刻・ページの更新時刻は区別する。DB設計書17に従い、race_id・page_kind・scheduled_at_utcの組に一意制約を付ける。失敗時や締切変更時の再判定も行う。
 - 取得に遅れた場合は実際の時刻で保存し、取り逃した過去の倍率を現在の値で補完しない。締切時表示のフラグを記録する。
 - 6艇全組発売なら1回120通り。3時点で親3行・明細360行を確認する。欠場・発売停止の表示も原文で残す。
 - 締切5分前に開始した取得が予測時刻に間に合わなければ、それ以前に利用可能だった観測を使う。
@@ -338,7 +338,7 @@ flowchart TD
 1. 既存の `inspect-odds` と共通のHTTP・保存処理で `/owpc/pc/race/{画面}?hd=YYYYMMDD&jcd=SS&rno=N` を取得する。選択中の日・場・Rと賭式見出しを照合し、表のrowspan・colspanを展開する。別Rへのリンクの存在だけで受理しない。
 2. `odds3t` は3連単、`odds3f` は3連複、`odds2tf` は2連単と2連複、`oddsk` は拡連複、`oddstf` は単勝と複勝。同一画面の2表は1取得で解析し、DB設計書17・18・27の規則で保存する。幅のある倍率は上下限を保持し、欠場・発売停止・空欄は数値0にしない。
 3. 締切時の取得は「締切時オッズ」表示を確認する。発売中・判別不能の取得を締切時として完了扱いしない。締切前の観測は締切表示・予定時刻・受信・公開を別々に検査する。締切変更時は未取得の将来枠だけを再計算する。
-4. 予定CLI `collect-odds --date 2026-12-17 --stadium 24 --race 3 --mode closing --page all` で1R、R省略で開催日全R、`backfill-odds` で期間を指定する。`--page odds3t` は3連単だけを取得する。既定は公開済み画面を再利用し、再取得指定時は別履歴を残す。若松など場指定の一括収集はPhase 4の結果・払戻と同じレースキーで結合する。
+4. CLI `collect-odds --date 2026-12-17 --stadium 24 --race 3 --mode closing --page all` で1R、R省略で開催日全R、`backfill-odds` で期間を指定する。`--page odds3t` は3連単だけを取得する。既定は公開済み画面を再利用し、再取得指定時は別履歴を残す。若松など場指定の一括収集はPhase 4の結果・払戻と同じレースキーで結合する。
 
 **完了条件**　6艇全組発売の1Rで5画面・親5行、3連単120行、残り6賭式は20＋30＋15＋15＋6＋6＝92行、計212組。欠場時は掲載組番と発売状態で検査する。順序あり・なし、幅表示、同倍率の別時点、片方の表の解析失敗、1画面だけの復旧、同一原文の再処理をテストする。
 

@@ -1,11 +1,9 @@
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 import httpx
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from boatrace_crawler.clients.base import HttpFetcher
@@ -17,6 +15,7 @@ from boatrace_crawler.parsers.open_api.models import Race
 from boatrace_crawler.repositories.attempts import completed, finish, start
 from boatrace_crawler.repositories.daily import save_daily
 from boatrace_crawler.repositories.source_fetch import daily_fetches
+from boatrace_crawler.services.locking import job_lock
 from boatrace_crawler.services.publication import publish_fetch, register_fetch
 from boatrace_crawler.storage.raw_storage import (
     RawSnapshot,
@@ -25,22 +24,6 @@ from boatrace_crawler.storage.raw_storage import (
     save_raw,
     write_metadata,
 )
-
-
-@contextmanager
-def _day_lock(engine: Engine, day: date) -> Iterator[sessionmaker[Session]]:
-    # ファイル単位のコミットをまたぐため、同一接続で名前付きロックを保持する。
-    name = f"open_api:{engine.url.database}:{day}"
-    with engine.connect().execution_options(
-        isolation_level="READ COMMITTED"
-    ) as connection:
-        if connection.scalar(select(func.get_lock(name, 30))) != 1:
-            raise ValueError(f"{day}: 取り込みロックを取得できません")
-        try:
-            connection.commit()
-            yield sessionmaker(connection)
-        finally:
-            connection.execute(select(func.release_lock(name)))
 
 
 @dataclass
@@ -152,7 +135,7 @@ def import_day(
         day = day.replace(month=1, day=1)
     check_day(engine, day)
     source_url(source, day)
-    with _day_lock(engine, day) as sessions:
+    with job_lock(engine, f"open_api:{engine.url.database}:{day}") as sessions:
         queue = _queue(sessions, root, day, source)
         if not queue:
             raise ValueError(f"{day}: 取得履歴または取得情報のある原文がありません")
@@ -183,7 +166,7 @@ def collect_day(
         raise ValueError("年別ZIPの保存日は対象年の1月1日です")
     url = TODAY_URL if today else source_url(source, day)
     target = "fetch-raw" if raw_only else ("backfill" if resume else "open-api")
-    with _day_lock(engine, day) as sessions:
+    with job_lock(engine, f"open_api:{engine.url.database}:{day}") as sessions:
         with sessions.begin() as session:
             attempt = start(session, source, day, target, url)
         fid = http = size = None

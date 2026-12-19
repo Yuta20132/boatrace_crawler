@@ -1,5 +1,5 @@
 import gzip
-from datetime import date
+from datetime import date, timedelta
 from itertools import groupby
 from pathlib import Path
 from typing import Annotated
@@ -14,14 +14,23 @@ from boatrace_crawler.clients.base import HttpFetcher
 from boatrace_crawler.clients.open_api import today_jst
 from boatrace_crawler.config import DatabaseSettings, RawSettings
 from boatrace_crawler.database import make_engine, make_sessions
+from boatrace_crawler.odds_types import PAGES
 from boatrace_crawler.parsers.odds import parse_odds
 from boatrace_crawler.parsers.open_api import Race, parse_daily
 from boatrace_crawler.repositories.daily import seed_stadiums as seed
+from boatrace_crawler.repositories.odds import targets
 from boatrace_crawler.repositories.source_fetch import source_fetches
 from boatrace_crawler.services.backfill import plan
-from boatrace_crawler.services.collect_raw import collect_odds, collect_raw
+from boatrace_crawler.services.collect_odds import collect_page
+from boatrace_crawler.services.collect_raw import collect_odds as fetch_odds
+from boatrace_crawler.services.collect_raw import collect_raw
 from boatrace_crawler.services.import_daily import check_day, collect_day, import_day
 from boatrace_crawler.storage.raw_storage import read_raw, write_metadata
+
+HEADERS = {
+    "User-Agent": "boatrace-crawler/0.1 (+https://github.com/Yuta20132/boatrace_crawler)",
+    "Accept-Language": "ja",
+}
 
 app = typer.Typer(help="競艇データの取得・接続確認", no_args_is_help=True)
 
@@ -95,21 +104,17 @@ FileOption = Annotated[
 
 
 def _input(
-    race_date: str | None, file: Path | None, target: tuple[int, int] | None = None
+    race_date: str | None, file: Path | None, target: tuple[int, int, str] | None = None
 ) -> tuple[date, bytes]:
     day = date.fromisoformat(race_date) if race_date else today_jst()
     if file:
         body = file.read_bytes()
         return day, gzip.decompress(body) if file.suffix == ".gz" else body
     root = RawSettings().raw_data_dir
-    headers = {
-        "User-Agent": "boatrace-crawler/0.1 (+https://github.com/Yuta20132/boatrace_crawler)",
-        "Accept-Language": "ja",
-    }
-    with httpx.Client(follow_redirects=True, headers=headers) as client:
+    with httpx.Client(follow_redirects=True, headers=HEADERS) as client:
         fetcher = HttpFetcher(client)
         snapshot = (
-            collect_odds(fetcher, root, day, *target)
+            fetch_odds(fetcher, root, day, *target)
             if target
             else collect_raw(fetcher, root, day, today=race_date is None)
         )
@@ -149,14 +154,15 @@ def inspect_api(
 def inspect_odds(
     race: Annotated[int, typer.Option(min=1, max=12)],
     stadium: Annotated[int, typer.Option(min=1, max=24)] = 24,
+    page: str = "odds3t",
     race_date: DayOption = None,
     file: FileOption = None,
     print_json: bool = False,
 ) -> None:
-    """全国公式の3連単オッズを1レース取得・検証する（既定は大村）。"""
+    """全国公式の指定画面のオッズを1レース取得・検証する（既定は大村）。"""
     try:
-        day, body = _input(race_date, file, (stadium, race))
-        snapshot = parse_odds(body, day, stadium, race)
+        day, body = _input(race_date, file, (stadium, race, page))
+        snapshot = parse_odds(body, day, stadium, race, page)
     except (ValueError, OSError, EOFError, httpx.HTTPError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
@@ -165,7 +171,7 @@ def inspect_odds(
         return
     typer.echo(
         f"{day} 場{stadium:02d} {race}R entries={len(snapshot.entries)} "
-        f"numeric={sum(e.odds is not None for e in snapshot.entries)} is_closing={snapshot.is_closing} updated={snapshot.source_updated_at_utc}"
+        f"numeric={sum(e.odds is not None or getattr(e, 'minimum_odds', None) is not None for e in snapshot.entries)} is_closing={snapshot.is_closing} updated={snapshot.source_updated_at_utc}"
     )
 
 
@@ -292,6 +298,151 @@ def backfill(
     )
     if failed:
         raise typer.Exit(1)
+
+
+StadiumOption = Annotated[int, typer.Option(min=1, max=24)]
+RaceOption = Annotated[int | None, typer.Option(min=1, max=12)]
+PageOption = Annotated[
+    str, typer.Option(help="all / odds3t / odds3f / odds2tf / oddsk / oddstf")
+]
+ForceOption = Annotated[bool, typer.Option("--force", help="公開済みも別履歴で再取得")]
+
+
+def _odds_jobs(
+    first: date,
+    last: date,
+    stadium: int,
+    race: int | None,
+    page: str,
+    mode: str,
+    force: bool,
+    metadata: Path | None = None,
+) -> None:
+    if (
+        last < first
+        or (page != "all" and page not in PAGES)
+        or mode not in ("closing", "scheduled", "live")
+    ):
+        raise typer.BadParameter("期間・画面・取得モードを確認してください")
+    if metadata and (not race or page == "all" or force or mode == "scheduled"):
+        raise typer.BadParameter(
+            "--metadata は単一R・単一画面の closing / live で指定してください"
+        )
+    if force and mode == "scheduled":
+        raise typer.BadParameter("予定枠は再取得できません")
+    failed = completed = skipped = 0
+    try:
+        root = RawSettings().raw_data_dir
+        engine = make_engine(DatabaseSettings())
+        try:
+            check_day(engine, first)
+            check_day(engine, last)
+            sessions = make_sessions(engine)
+            with httpx.Client(follow_redirects=True, headers=HEADERS) as client:
+                fetcher = HttpFetcher(client)
+                for i in range((last - first).days + 1):
+                    day = first + timedelta(days=i)
+                    with sessions() as session:
+                        jobs = targets(session, day, stadium, race)
+                    if not jobs:
+                        typer.echo(f"{day} 場{stadium:02d} 対象レース未登録")
+                        if race or (first == last and mode != "scheduled"):
+                            failed += 1
+                    for job in jobs:
+                        for kind in PAGES if page == "all" else [page]:
+                            prefix = f"{day} 場{stadium:02d} {job.race}R {kind}"
+                            try:
+                                fid, count = collect_page(
+                                    engine,
+                                    root,
+                                    fetcher,
+                                    job,
+                                    kind,
+                                    mode,
+                                    force=force,
+                                    metadata=metadata,
+                                )
+                            except (
+                                OSError,
+                                EOFError,
+                                ValueError,
+                                SQLAlchemyError,
+                                httpx.HTTPError,
+                            ) as exc:
+                                failed += 1
+                                typer.echo(f"{prefix} failed {_reason(exc)}", err=True)
+                                continue
+                            if fid is None:
+                                continue
+                            completed += int(count > 0)
+                            skipped += int(count == 0)
+                            typer.echo(
+                                f"{prefix} fetch_id={fid} entries={count}"
+                                if count
+                                else f"{prefix} fetch_id={fid} skipped"
+                            )
+        finally:
+            engine.dispose()
+    except (ValueError, SQLAlchemyError) as exc:
+        typer.echo(_reason(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"completed={completed} skipped={skipped} failed={failed}")
+    if failed:
+        raise typer.Exit(1)
+
+
+def _day(value: str | None) -> date:
+    try:
+        return date.fromisoformat(value) if value else today_jst()
+    except ValueError as exc:
+        raise typer.BadParameter("開催日は YYYY-MM-DD で指定してください") from exc
+
+
+@app.command()
+def collect_odds(
+    race_date: DayOption = None,
+    stadium: StadiumOption = 24,
+    race: RaceOption = None,
+    mode: Annotated[
+        str,
+        typer.Option(
+            help="closing（締切時）/ scheduled（毎分起動）/ live（手動発売中）"
+        ),
+    ] = "closing",
+    page: Annotated[
+        str | None,
+        typer.Option(help="all / odds3t / odds3f / odds2tf / oddsk / oddstf"),
+    ] = None,
+    force: ForceOption = False,
+    metadata: Annotated[
+        Path | None,
+        typer.Option(exists=True, dir_okay=False, help="再処理する .html.meta.json"),
+    ] = None,
+) -> None:
+    """全国公式オッズを取得・公開する。R省略時は登録済み全R。"""
+    day = _day(race_date)
+    _odds_jobs(
+        day,
+        day,
+        stadium,
+        race,
+        page or ("odds3t" if mode == "scheduled" else "all"),
+        mode,
+        force,
+        metadata,
+    )
+
+
+@app.command()
+def backfill_odds(
+    start_date: Annotated[str, typer.Option()],
+    end_date: Annotated[str, typer.Option()],
+    stadium: StadiumOption = 24,
+    page: PageOption = "all",
+    force: ForceOption = False,
+) -> None:
+    """指定期間の登録済み全Rの締切時オッズを画面ごとに再開する。"""
+    _odds_jobs(_day(start_date), _day(end_date), stadium, None, page, "closing", force)
 
 
 if __name__ == "__main__":
