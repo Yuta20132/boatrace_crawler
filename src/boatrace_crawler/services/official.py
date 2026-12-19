@@ -22,6 +22,7 @@ from boatrace_crawler.parsers.official import parse_official
 from boatrace_crawler.parsers.omura import parse_comments, parse_race
 from boatrace_crawler.parsers.open_api.models import JST
 from boatrace_crawler.parsers.period import parse_period
+from boatrace_crawler.parsers.shimonoseki import parse_shimonoseki
 from boatrace_crawler.parsers.tide import hourly_tides
 from boatrace_crawler.parsers.tokoname import parse_tokoname
 from boatrace_crawler.repositories.attempts import finish, start
@@ -112,7 +113,12 @@ def collect_official_page(
                     .astimezone(UTC)
                     .replace(tzinfo=None)
                     if page
-                    in ("omura_comments", "tokoname_comments", "amagasaki_comments")
+                    in (
+                        "omura_comments",
+                        "tokoname_comments",
+                        "amagasaki_comments",
+                        "shimonoseki_comments",
+                    )
                     else None
                 )
                 existing = session.scalar(
@@ -174,8 +180,12 @@ def collect_official_page(
                     )
                 elif period:
                     save_period(session, parse_period(unpack(body), *period), fid)
-                elif page.startswith(("tokoname_", "amagasaki_")):
-                    parser = parse_amagasaki if stadium == 13 else parse_tokoname
+                elif page.startswith(("tokoname_", "amagasaki_", "shimonoseki_")):
+                    parser = {
+                        8: parse_tokoname,
+                        13: parse_amagasaki,
+                        19: parse_shimonoseki,
+                    }[stadium]
                     ratings, exhibitions, comments = parser(body, day, race, page)
                     save_race(
                         session,
