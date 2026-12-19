@@ -45,7 +45,7 @@ def db():
             )
             assert not c.scalar(
                 text("SELECT COUNT(*) FROM source_fetches WHERE raw_path LIKE :path"),
-                {"path": f"open_api/{d}/%"},
+                {"path": f"%/{d}/%"},
             )
     with make_sessions(engine).begin() as session:
         seed_stadiums(session)
@@ -54,6 +54,10 @@ def db():
     finally:
         with engine.begin() as c:
             for d in days:
+                c.execute(
+                    text("DELETE FROM collection_attempts WHERE target_date=:d"),
+                    {"d": d},
+                )
                 for table in [
                     "payouts",
                     "entry_results",
@@ -73,7 +77,7 @@ def db():
                 c.execute(text("DELETE FROM races WHERE race_date=:d"), {"d": d})
                 c.execute(
                     text("DELETE FROM source_fetches WHERE raw_path LIKE :path"),
-                    {"path": f"open_api/{d}/%"},
+                    {"path": f"%/{d}/%"},
                 )
             c.execute(text("DELETE FROM racers WHERE racer_number=:n"), {"n": number})
         engine.dispose()
@@ -237,3 +241,259 @@ def test_invalid_input_blocks_successor(db, tmp_path):
             ),
             {"path": f"open_api/{day}/%"},
         ).all() == [None, None]
+
+
+def test_sources_and_restart(db, tmp_path):
+    import httpx
+
+    from boatrace_crawler.clients.base import HttpFetcher
+    from boatrace_crawler.clients.open_api import source_url
+    from boatrace_crawler.repositories.daily import result_observation
+
+    engine, day, n = db
+
+    def add(source, body, time):
+        raw = save_raw(
+            tmp_path,
+            source,
+            day,
+            FetchedBody(
+                source_url(source, day),
+                json.dumps(body).encode(),
+                datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=time),
+            ),
+        )
+        write_metadata(tmp_path, raw)
+        return import_day(engine, tmp_path, day, source)[0]
+
+    add(
+        "results_v2",
+        {
+            "results": [
+                {
+                    "race_date": str(day),
+                    "race_stadium_number": 24,
+                    "race_number": 3,
+                    "boats": [
+                        {
+                            "racer_boat_number": 1,
+                            "racer_number": n,
+                            "racer_place_number": 2,
+                        }
+                    ],
+                }
+            ]
+        },
+        1,
+    )
+    with Session(engine) as s:
+        rid = s.scalar(text("SELECT id FROM races WHERE race_date=:d"), {"d": day})
+        assert not any(pre_race_observations(s, rid, datetime.now(UTC)).values())
+    payload = {
+        "programs": [
+            {
+                "date": str(day),
+                "stadium_number": 24,
+                "number": 3,
+                "boats": [
+                    {
+                        "racer_boat_number": 1,
+                        "racer_number": n,
+                        "racer_age": 22,
+                        "racer_weight": 53,
+                    }
+                ],
+            }
+        ]
+    }
+    legacy = add("programs_v3", payload, 2)
+    before = datetime.now(UTC)
+    row = {
+        "racers": {"1": {"number": n, "age": 23}},
+        "result": {"racers": {"1": {"place_number": 1}}},
+    }
+    capture(tmp_path, day, 3, row)
+    first = import_day(engine, tmp_path, day)[0]
+    add("programs_v3", payload, 4)
+    capture(tmp_path, day, 5, row)
+    import_day(engine, tmp_path, day)
+    with Session(engine) as s:
+        assert (
+            s.scalar(
+                text("SELECT COUNT(*) FROM entry_programs WHERE race_id=:r"), {"r": rid}
+            )
+            == 2
+        )
+        assert pre_race_observations(s, rid, before)["entry_programs"][0]["age"] == 22
+        view = pre_race_observations(s, rid, datetime.now(UTC))["entry_programs"][0]
+        assert view["age"] == 23 and view["fetch_id"] == first
+        assert (
+            view["weight_kg"] == 53 and view["field_fetch_ids"]["weight_kg"] == legacy
+        )
+        assert result_observation(s, rid, before)["source_kind"] == "results_v2"
+        assert (
+            result_observation(s, rid, datetime.now(UTC))["entries"][0]["place_code"]
+            == 1
+        )
+    calls = []
+
+    def get(request):
+        calls.append(request)
+        return (
+            httpx.Response(404)
+            if len(calls) == 1
+            else httpx.Response(200, json={"programs": {"stadiums": {}}})
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(get)) as client:
+        fetcher = HttpFetcher(client, min_interval=0)
+        with pytest.raises(httpx.HTTPStatusError):
+            import_daily.collect_day(engine, tmp_path, day, "archive", fetcher)
+        fid, stats = import_daily.collect_day(engine, tmp_path, day, "archive", fetcher)
+        assert stats.races == 0
+        assert import_daily.collect_day(engine, tmp_path, day, "archive", fetcher) == (
+            fid,
+            None,
+        )
+        assert len(calls) == 2
+    with Session(engine) as s:
+        assert s.execute(
+            text(
+                "SELECT status,http_status,fetch_id FROM collection_attempts WHERE target_date=:day AND target='backfill' ORDER BY id"
+            ),
+            {"day": day},
+        ).all() == [
+            ("failed", 404, None),
+            ("no_event", 200, fid),
+            ("skipped", None, fid),
+        ]
+
+
+def test_zip_atomicity(db, tmp_path, monkeypatch):
+    from boatrace_crawler.clients.open_api import source_url
+    from boatrace_crawler.parsers.open_api import parse_daily
+
+    engine, day, n = db
+    start = day.replace(month=1, day=1)
+    raw = save_raw(
+        tmp_path,
+        "archive_zip",
+        start,
+        FetchedBody(source_url("archive_zip", start), b"stub", datetime.now(UTC)),
+        "zip",
+    )
+    write_metadata(tmp_path, raw)
+
+    fail = True
+
+    def members(body, year):
+        row = {"racers": {"1": {"number": n}}}
+        races = parse_daily(
+            json.dumps(
+                {"programs": {"stadiums": {"24": {"races": {"1": row}}}}}
+            ).encode(),
+            day,
+        )
+        yield day, "day.json", races
+        if fail:
+            raise ValueError("corrupt")
+
+    monkeypatch.setattr(import_daily, "year_members", members)
+    try:
+        with pytest.raises(ValueError, match="corrupt"):
+            import_day(engine, tmp_path, day, "archive_zip")
+        with Session(engine) as s:
+            assert (
+                s.scalar(
+                    text("SELECT COUNT(*) FROM races WHERE race_date=:d"), {"d": day}
+                )
+                == 0
+            )
+            assert s.execute(
+                text("SELECT available_at_utc FROM source_fetches WHERE raw_path=:p"),
+                {"p": raw.raw_path},
+            ).one() == (None,)
+        fail = False
+        (fid,) = import_day(engine, tmp_path, day, "archive_zip")
+        assert import_day(engine, tmp_path, day, "archive_zip") == []
+        with Session(engine) as session:
+            assert (
+                session.scalar(
+                    text(
+                        "SELECT COUNT(*) FROM collection_attempts WHERE fetch_id=:fid AND target='day.json' AND status='success'"
+                    ),
+                    {"fid": fid},
+                )
+                == 1
+            )
+    finally:
+        with engine.begin() as c:
+            c.execute(
+                text(
+                    "DELETE FROM collection_attempts WHERE fetch_id IN (SELECT id FROM source_fetches WHERE raw_path=:p)"
+                ),
+                {"p": raw.raw_path},
+            )
+            for table in ["entry_programs", "race_programs"]:
+                c.execute(
+                    text(
+                        f"DELETE FROM {table} WHERE fetch_id IN (SELECT id FROM source_fetches WHERE raw_path=:p)"
+                    ),
+                    {"p": raw.raw_path},
+                )
+            c.execute(
+                text("DELETE FROM source_fetches WHERE raw_path=:p"),
+                {"p": raw.raw_path},
+            )
+
+
+def test_official_program_fallback_and_replacement(db, tmp_path):
+    from boatrace_crawler.parsers.open_api import parse_daily
+    from boatrace_crawler.services.publication import publish_fetch
+
+    engine, day, n = db
+    sessions = make_sessions(engine)
+
+    def official(weight):
+        # Phase 6のHTMLパーサー境界で正規化済みの出走表を渡す。
+        raw = save_raw(
+            tmp_path,
+            "racelist",
+            day,
+            FetchedBody("https://example.com/racelist", b"fixture", datetime.now(UTC)),
+            "html",
+        )
+        fid = register_fetch(sessions, raw)
+        row = {"racers": {"1": {"number": n, "age": 25, "weight": weight}}}
+        body = json.dumps(
+            {"programs": {"stadiums": {"24": {"races": {"3": row}}}}}
+        ).encode()
+        races = parse_daily(body, day)
+        publish_fetch(
+            sessions, fid, lambda s: import_daily.save_daily(s, day, races, fid)
+        )
+        return fid
+
+    official(54)
+    capture(tmp_path, day, 1, {"racers": {"1": {"number": n, "age": 26}}})
+    import_day(engine, tmp_path, day)
+    newer = official(55)
+    with Session(engine) as session:
+        rid = session.execute(
+            text("SELECT id FROM races WHERE race_date=:d"), {"d": day}
+        ).scalar_one()
+        entry = pre_race_observations(session, rid, datetime.now(UTC))[
+            "entry_programs"
+        ][0]
+        assert (
+            entry["age"],
+            entry["weight_kg"],
+            entry["field_fetch_ids"]["weight_kg"],
+        ) == (26, 55, newer)
+    capture(tmp_path, day, 2, {"racers": {"1": {"number": None}}})
+    import_day(engine, tmp_path, day)
+    with Session(engine) as session:
+        entry = pre_race_observations(session, rid, datetime.now(UTC))[
+            "entry_programs"
+        ][0]
+        assert entry["weight_kg"] is None

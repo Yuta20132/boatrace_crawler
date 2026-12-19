@@ -1,5 +1,5 @@
 # boatrace_crawler｜競艇予測用データベース設計書
-MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は01〜26の26表。以下の「追加案」と27〜35の9表は[実装手順書](../document/boatrace_crawler_implementation.md)のPhase 4〜6で段階的に適用する設計で、適用後は35表となる。旧DBの行ID・更新時刻・集計済み最新値は引き継がない。
+MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は01〜26・35の27表。02・09〜16の追加列と35は[Phase 4差分](../schema/migrations/002_phase4.sql)にも反映済み。17の追加列と27〜34の8表は[実装手順書](../document/boatrace_crawler_implementation.md)のPhase 5〜6で段階的に適用する設計で、適用後は35表となる。旧DBの行ID・更新時刻・集計済み最新値は引き継がない。
 
 ## 取得元と保存単位
 | 番号 | テーブル | 取得元コメント・1行の単位 |
@@ -591,7 +591,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 
 ## 既存表の追加案と取得元の分離
 
-以下の追加列はすべてNULL可。既存行を推測で埋めず、各行の取得元は `source_fetches.source_kind` から解決する。01の取得元に `programs_v3`、`results_v2`、`racelist`、`beforeinfo`、`raceresult`、下記の5画面、`racer_stats`、`meeting_schedule` を使う。日別v1は従来どおり `open_api`。
+以下の02・09〜16は実装済みの列、17は未適用の設計案。追加列はすべてNULL可。既存行を推測で埋めず、各行の取得元は `source_fetches.source_kind` から解決する。01の取得元に `programs_v3`、`results_v2`、`racelist`、`beforeinfo`、`raceresult`、下記の5画面、`racer_stats`、`meeting_schedule` を使う。日別v1は従来どおり `open_api`。日別アーカイブは `archive`、年別ZIPは `archive_zip`。v1の次にこの順で参照する。ZIPは1取得IDで、35のtargetに各メンバー名、target_dateに開催日を記録する。
 
 | 表 | 追加列とMySQL型 | 取得欄・変換・用途 |
 |---|---|---|
@@ -688,7 +688,7 @@ CHECKで単一値のみ、両端値のみ（下限≦上限）、全数値NULL�
 
 公式日程・racelistの節名、グレード、開催期間、夜間開催の公表履歴。PKは `(meeting_id, fetch_id)`、各 BIGINT UNSIGNED 必須で04・01へのFK。04と同型の `end_date`、`title`、`grade_number`、`meeting_type`、09追加案と同型の `grade_label`、`is_night`、`night_basis` はすべて任意。初日は04の固定キーを使う。節が特定できるまで07のmeeting_idはNULLとし、当時の節情報は公開済みの34から選ぶ。日別の夜間判定は09で保持し、1日の判定だけで節全体を確定しない。
 
-## 35　`collection_attempts`（追加案）
+## 35　`collection_attempts`
 
 旧取得ログと選手成績の失敗記録を集約する。HTTP応答がない失敗も記録し、観測のロールバック後も残す。PKは `id BIGINT UNSIGNED AUTO_INCREMENT`。再試行は別行。状態は観測の公開可否を決める根拠に使わない。
 

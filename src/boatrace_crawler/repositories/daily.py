@@ -6,7 +6,7 @@ from sqlalchemy import JSON, MetaData, Table, func, select, text, tuple_
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session
 
-from boatrace_crawler.parsers.open_api.models import Race
+from boatrace_crawler.parsers.open_api.models import JST, Race
 from boatrace_crawler.repositories.source_fetch import source_fetches
 
 STADIUMS = "桐生 戸田 江戸川 平和島 多摩川 浜名湖 蒲郡 常滑 津 三国 びわこ 住之江 尼崎 鳴門 丸亀 児島 宮島 徳山 下関 若松 芦屋 福岡 唐津 大村".split()
@@ -36,7 +36,11 @@ def _ensure(session: Session, table: Table, rows: list[Row]) -> None:
 
 
 def _racers(
-    session: Session, tables: dict[str, Table], day: date, races: list[Race]
+    session: Session,
+    tables: dict[str, Table],
+    day: date,
+    races: list[Race],
+    source: str,
 ) -> None:
     profiles = {}
     for race in races:
@@ -77,7 +81,7 @@ def _racers(
         values = profiles[n]
         # 出走履歴がない既存マスタの非NULL値は由来を判断できない。
         current = latest.get(n)
-        if current and current > day:
+        if current and (current > day or (current == day and source != "open_api")):
             continue
         changes = {
             k: v
@@ -109,6 +113,7 @@ def _latest(
     ids: list[int],
     keys: tuple[str, ...],
     *,
+    source: str,
     cutoff: datetime | None = None,
 ) -> dict[tuple, Row]:
     f = source_fetches.c
@@ -116,7 +121,11 @@ def _latest(
         partition_by=[table.c[k] for k in keys],
         order_by=(f.fetched_at_utc.desc(), f.id.desc()),
     )
-    filters = [table.c.race_id.in_(ids), f.available_at_utc.is_not(None)]
+    filters = [
+        f.source_kind == source,
+        table.c.race_id.in_(ids),
+        f.available_at_utc.is_not(None),
+    ]
     if cutoff is not None:
         filters.append(f.available_at_utc <= cutoff)
         if table.name == "race_weather":
@@ -152,10 +161,14 @@ def _details(
 
 
 def _save_results(
-    session: Session, tables: dict[str, Table], by_id: dict[int, Race], fetch_id: int
+    session: Session,
+    tables: dict[str, Table],
+    by_id: dict[int, Race],
+    fetch_id: int,
+    source: str,
 ) -> None:
     parent = tables["race_results"]
-    old = _latest(session, parent, list(by_id), UNITS["race_results"])
+    old = _latest(session, parent, list(by_id), UNITS["race_results"], source=source)
     entries = _details(session, tables["entry_results"], old)
     payouts = _details(session, tables["payouts"], old)
     pending = defaultdict(list)
@@ -186,14 +199,7 @@ def _save_results(
             session.execute(tables[name].insert(), rows)
 
 
-def save_daily(session: Session, day: date, races: list[Race], fetch_id: int) -> None:
-    if set(session.scalars(text("SELECT stadium_number FROM stadiums"))) != set(
-        range(1, 25)
-    ):
-        raise ValueError("24場の初期登録が必要です（seed-stadiums）")
-    if not races:
-        return
-    # 現行スキーマの数値・JSON型をそのまま利用する。
+def _schema(session: Session) -> dict[str, Table]:
     metadata = MetaData()
     metadata.reflect(
         session.connection(),
@@ -206,7 +212,24 @@ def save_daily(session: Session, day: date, races: list[Race], fetch_id: int) ->
         ("race_results", "refund_entries"),
     ]:
         tables[name].c[column].type = JSON(none_as_null=True)
-    _racers(session, tables, day, races)
+    return tables
+
+
+def save_daily(session: Session, day: date, races: list[Race], fetch_id: int) -> None:
+    if set(session.scalars(text("SELECT stadium_number FROM stadiums"))) != set(
+        range(1, 25)
+    ):
+        raise ValueError("24場の初期登録が必要です（seed-stadiums）")
+    if not races:
+        return
+    source = session.scalar(
+        select(source_fetches.c.source_kind).where(source_fetches.c.id == fetch_id)
+    )
+    # 現行スキーマの数値・JSON型をそのまま利用する。
+    if "daily_schema" not in session.info:
+        session.info["daily_schema"] = _schema(session)
+    tables = session.info["daily_schema"]
+    _racers(session, tables, day, races, source)
     table = tables["races"]
     _ensure(
         session,
@@ -236,7 +259,19 @@ def save_daily(session: Session, day: date, races: list[Race], fetch_id: int) ->
     )
     units = defaultdict(list)
     for rid, r in by_id.items():
+        if source == "results_v2":
+            units["race_weather"].extend(
+                {"race_id": rid, **w.model_dump()} for w in r.weather
+            )
+            continue
         program = r.program.model_dump()
+        if (
+            r.program.closed_at_utc
+            and r.program.closed_at_utc.astimezone(JST).hour >= 18
+        ) or any(v in (r.program.title or "") for v in ("ナイター", "ミッドナイト")):
+            program.update(is_night=True, night_basis="inferred")
+        else:
+            program.update(is_night=None, night_basis=None)
         if program["closed_at_utc"] is not None:
             program["closed_at_utc"] = program["closed_at_utc"].replace(tzinfo=None)
         units["race_programs"].append({"race_id": rid, **program})
@@ -245,12 +280,25 @@ def save_daily(session: Session, day: date, races: list[Race], fetch_id: int) ->
             ("entry_previews", r.previews),
             ("race_weather", r.weather),
         ]:
-            units[name].extend({"race_id": rid, **item.model_dump()} for item in items)
+            for item in items:
+                values = item.model_dump()
+                if name == "entry_previews":
+                    values["propeller_changed"] = (
+                        True if values["propeller_label"] == "新" else None
+                    )
+                    parts = values["parts"]
+                    values["parts_changed_count"] = (
+                        sum(p["quantity"] for p in parts)
+                        if parts is not None
+                        and all(type(p.get("quantity")) is int for p in parts)
+                        else None
+                    )
+                units[name].append({"race_id": rid, **values})
     for name, rows in units.items():
         if not rows:
             continue
         keys = UNITS[name]
-        old = _latest(session, tables[name], list(by_id), keys)
+        old = _latest(session, tables[name], list(by_id), keys, source=source)
         changed = []
         for row in rows:
             previous = old.get(tuple(row[k] for k in keys))
@@ -258,7 +306,7 @@ def save_daily(session: Session, day: date, races: list[Race], fetch_id: int) ->
                 changed.append({**row, "fetch_id": fetch_id})
         if changed:
             session.execute(tables[name].insert(), changed)
-    _save_results(session, tables, by_id, fetch_id)
+    _save_results(session, tables, by_id, fetch_id, source)
 
 
 def pre_race_observations(
@@ -271,11 +319,73 @@ def pre_race_observations(
     names = ["race_programs", "entry_programs", "entry_previews", "race_weather"]
     metadata = MetaData()
     metadata.reflect(session.connection(), only=names, resolve_fks=False)
-    return {
-        name: list(
-            _latest(
-                session, metadata.tables[name], [race_id], UNITS[name], cutoff=cutoff
-            ).values()
+    result = {}
+    for name in names:
+        priority = (
+            ("open_api", "archive", "archive_zip", "racelist", "programs_v3")
+            if name in ("race_programs", "entry_programs")
+            else ("open_api", "archive", "archive_zip", "beforeinfo")
         )
-        for name in names
-    }
+        selected = {}
+        for source in priority:
+            rows = _latest(
+                session,
+                metadata.tables[name],
+                [race_id],
+                UNITS[name],
+                source=source,
+                cutoff=cutoff,
+            )
+            for key, row in rows.items():
+                if key not in selected:
+                    selected[key] = {
+                        **row,
+                        "field_fetch_ids": {
+                            k: row["fetch_id"] for k, v in row.items() if v is not None
+                        },
+                    }
+                    continue
+                current = selected[key]
+                # 展示と気象は観測時点を混在させない。選手交代時も補完しない。
+                if name == "entry_programs":
+                    if (
+                        current["racer_number"] is None
+                        or current["racer_number"] != row["racer_number"]
+                    ):
+                        continue
+                elif name == "race_programs":
+                    if current["closed_at_utc"] != row["closed_at_utc"]:
+                        continue
+                else:
+                    continue
+                for field, value in row.items():
+                    if current[field] is None and value is not None:
+                        current[field] = value
+                        current["field_fetch_ids"][field] = row["fetch_id"]
+        result[name] = list(selected.values())
+    return result
+
+
+def result_observation(session: Session, race_id: int, at: datetime) -> Row | None:
+    """検証用に同じ版の結果一式を返す。事前入力からは呼び出さない。"""
+    if at.utcoffset() is None:
+        raise ValueError("タイムゾーンが必要です")
+    tables = _schema(session)
+    cutoff = at.astimezone(UTC).replace(tzinfo=None)
+    for source in ("open_api", "archive", "archive_zip", "raceresult", "results_v2"):
+        parents = _latest(
+            session,
+            tables["race_results"],
+            [race_id],
+            ("race_id",),
+            source=source,
+            cutoff=cutoff,
+        )
+        if parents:
+            return {
+                **parents[(race_id,)],
+                "source_kind": source,
+                "entries": _details(session, tables["entry_results"], parents)[race_id],
+                "payouts": _details(session, tables["payouts"], parents)[race_id],
+            }
+    return None
