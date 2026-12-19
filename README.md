@@ -158,6 +158,24 @@ docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boa
 - モーターとボートの一斉交換を明記した展望と両成績表が一致したときだけ3原文を同時に公開します。成績表は現行世代のみです。過去世代の再処理は同じ日付を指定し、展望・モーター・ボートの順に `--metadata 原文の.meta.json` を3回付けます。
 - 次の一斉交換の前日を前世代の使用終了日とします。新規番組は場・番号・開催日で世代を照合します。既存番組は書き換えず、`pre_race_observations` で予測時点に公開済みの資料から再照合します。世代を特定できないときはIDをNULLとします。
 
+## 外部データとコメント解析（Phase 8）
+
+現行DDLと `seed-stadiums` を使用します。以下はホスト側でMySQLへの接続を設定した場合の例です。
+
+```sh
+uv run python -m boatrace_crawler.cli register-surface --file examples/omura_surface.json
+uv run python -m boatrace_crawler.cli collect-tide --date 2026-11-02 --stadium "$STADIUM" --station "$STATION" --kind predicted
+uv run python -m boatrace_crawler.cli collect-tide --date 2026-11-02 --stadium "$STADIUM" --station "$STATION" --kind observed
+uv run python -m boatrace_crawler.cli analyze-comments --date 2026-11-02 --stadium 24 --model "$MODEL"
+```
+
+- [大村の公式資料](https://www.boatrace.jp/owpc/pc/data/stadium?jcd=24)を基に、水質と干満差を登録します。資料ごとにJSONを分け、確認した項目だけを指定します。方位は `course_direction_deg`（真北0度、時計回り、360未満、小数2桁まで）です。指定した項目とその出典のみ更新します。場マスタは履歴を持たず、予測時点の自動抽出には含めません。
+- `STADIUM` と `STATION` は水域を照合した場番号と気象庁の地点記号です。[天文潮位](https://www.data.jma.go.jp/kaiyou/db/tide/suisan/readme.html)は年別の潮位表基準面、[実測確定値](https://www.data.jma.go.jp/kaiyou/db/tide/genbo/format.html)は月別の観測基準面で、同じ高さとして扱えません。指定日（JST）の24時間だけ取り込みます。再処理は同じ引数に `--metadata 保存先.txt.meta.json` を追加します。
+- `MODEL` はローカル推論サーバーで固定したモデル版です。127.0.0.1 の `/v1/chat/completions`（既定ポート11434、変更は `--port`）でJSON出力と指定したモデル名の返却が必要です。公開済みの日別コメントを1発言ずつ解析し、同一モデル・同一指示で解析済みの発言はスキップします。
+- `pre_race_observations(session, race_id, at, include_external=True)` は公開済み潮位（実測は対象時刻も予測以前）と、出走選手の当日分で原文の公開・解析が間に合った前検、直前、更新の評価を追加します。対象Rの明記がある場合は同じRに限定します。事後・種別不明は除外します。
+
+専用の `boatrace_phase8_test` に現行DDLと24場を用意し、`DB_NAME=boatrace_phase8_test BOATRACE_TEST_MYSQL=1 uv run pytest tests/test_external.py` で確認できます。
+
 ## MySQL スキーマ
 
 MySQL 8.0.16 以降の空の専用スキーマに、DDL 権限のあるユーザーで [29 テーブルの定義](schema/boatrace.sql) を適用します。`init-db` は `crawler` と同じ接続設定を使います。対話実行で `DB_PASSWORD` が未設定の場合はパスワードを入力できます。
