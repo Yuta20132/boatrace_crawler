@@ -78,7 +78,7 @@ def save_race(
             raise ValueError("番組と独自展示の登録番号が一致しません")
     for rating in ratings:
         racer, motor = expected.get(rating.entry_number, (None, None))
-        if stadium in (6, 7, 8, 13, 19, 20, 21) and (
+        if stadium in (6, 7, 8, 9, 13, 19, 20, 21) and (
             racer != rating.racer_number
             or (isinstance(rating, Rating) and motor != rating.motor_number)
         ):

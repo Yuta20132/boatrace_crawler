@@ -666,7 +666,7 @@ def collect_stadium(
     page: StadiumPage = "all",
     metadata: Path | None = None,
 ) -> None:
-    """浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋・大村の独自展示、機力評価、コメントを収集または再処理する。"""
+    """浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋・大村の独自展示、機力評価、コメントを収集または再処理する。"""
     day = _day(race_date)
     _stadium_jobs(day, day, stadium, race, page, metadata, False, False)
 
@@ -680,7 +680,7 @@ def backfill_stadium(
     page: StadiumPage = "all",
     force: ForceOption = False,
 ) -> None:
-    """登録済みの浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋・大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
+    """登録済みの浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋・大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
     _stadium_jobs(
         _day(start_date), _day(end_date), stadium, race, page, None, True, force
     )
@@ -693,23 +693,23 @@ def collect_equipment(
     metadata: Annotated[
         list[Path] | None,
         typer.Option(
-            help="浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋は1件、大村は展望・モーター・ボートの順に3件"
+            help="浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋は1件、大村は展望・モーター・ボートの順に3件"
         ),
     ] = None,
     kind: Annotated[
         str | None,
         typer.Option(
-            help="浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋のみ motor / boat"
+            help="浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋のみ motor / boat"
         ),
     ] = None,
 ) -> None:
-    """浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋・大村の公式資料から機材の使用世代を登録する。"""
+    """浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋・大村の公式資料から機材の使用世代を登録する。"""
     if not (
-        (stadium in (6, 7, 8, 13, 19, 20, 21) and kind in ("motor", "boat"))
+        (stadium in (6, 7, 8, 9, 13, 19, 20, 21) and kind in ("motor", "boat"))
         or (stadium == 24 and kind is None)
     ):
         raise typer.BadParameter(
-            "浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋は --kind motor または boat を指定、大村は種類指定なしです"
+            "浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋は --kind motor または boat を指定、大村は種類指定なしです"
         )
     name = STADIUMS[stadium - 1]
     day = _day(start_date)

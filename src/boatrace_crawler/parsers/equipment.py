@@ -99,6 +99,7 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
     prefix = {
         6: "ボートレース浜名湖 Official Site",
         8: "ボートレースとこなめ 公式サイト",
+        9: "ボートレース津オフィシャルサイト",
         13: "ボートレース尼崎 Official Site",
         19: "ボートレース下関 Official Site",
         20: "ボートレース若松 公式サイト",
@@ -108,9 +109,10 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         title = "モーター台帳"
     if stadium == 20:
         title = label + "ランキング"
-    if stadium in (8, 19) and kind == "motor":
+    if stadium in (8, 9, 19) and kind == "motor":
         title = "モーターデータ"
-    if not doc.title or doc.title.get_text(strip=True) != f"{prefix} - {title}":
+    separator = "｜" if stadium == 9 else " - "
+    if not doc.title or doc.title.get_text(strip=True) != prefix + separator + title:
         raise ValueError("対象場の機材一覧ではありません")
     dates = re.findall(
         f"現{label}の使用開始：([0-9]+年[0-9]+月[0-9]+日)", doc.get_text(strip=True)
@@ -121,16 +123,38 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
     tables = doc.select(
         ".motor-tbl.left table" if kind == "motor" else "table.par-table01"
     )
+    if stadium == 9:
+        # 津は右表が当節込み。左表は前節までで初使用の機番が抜ける。
+        selector = ".motor-tbl.right table" if kind == "motor" else "table.par-table01"
+        tables = doc.select(selector + ":not(.tbl_history)")
     index = 2 if kind == "motor" else 0
     if len(tables) != 1 or [
         c.get_text(strip=True) for c in tables[0].select("thead th")
     ][index : index + 1] != [label + "番号"]:
         raise ValueError("機材の番号表が不正です")
     numbers = set()
-    for row in tables[0].select("tbody tr"):
+    for row in tables[0].select(":scope > tbody > tr"):
         cells = row.select("td")
         link = cells[index].select_one("a[href]") if len(cells) > index else None
-        if stadium in (19, 21) and kind == "boat":
+        if stadium == 9:
+            modal = (
+                cells[index].select_one("div.history_modal")
+                if len(cells) > index
+                else None
+            )
+            if not modal:
+                raise ValueError("津の機材番号欄が不正です")
+            if link:
+                number = int(link.get_text(strip=True))
+                heading = modal.select_one(".ttl_history")
+                if (
+                    not heading
+                    or heading.get_text(strip=True) != f"{number}番{label}の節間成績"
+                ):
+                    raise ValueError("津の機材履歴と番号が一致しません")
+            else:
+                number = int(modal.get_text(strip=True))
+        elif stadium in (19, 21) and kind == "boat":
             # 下関・芦屋は履歴リンクを掲載せず、番号を直接表示する。
             if not cells or "boat_no" not in cells[0].get("class", []) or cells[0].a:
                 raise ValueError("ボート番号欄が不正です")

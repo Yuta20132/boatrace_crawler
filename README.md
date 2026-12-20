@@ -201,6 +201,25 @@ docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boa
 
 他場の計画は[場別ブランチ一覧](document/stadium_branches.md)を参照してください。
 
+## 津の独自展示・機力評価・コメント・機材交換（Phase 10）
+
+2026-12-20に津公式の12月19日・20日分を確認しました。先に対象日の番組を取り込んでください。3画面ともレース単位で、選択中の開催日・R番号と枠別の登録番号を照合します。
+
+| `--page` | 保存内容 |
+|---|---|
+| `race` | [オリジナル展示](https://www.boatrace-tsu.com/modules/yosou/group-tenji.php?day=20261219&race=12&kind=1&if=1)の一周・まわり足・直線（秒）。展示前の「表示するデータがありません」は未掲載です。 |
+| `ratings` | [出走表](https://www.boatrace-tsu.com/modules/yosou/group-syussou.php?day=20261219&race=12&if=1)のモーター番号を番組と照合し、出足・伸足を画像の記号（`ico_mark01.png` から順に◎・○・△・×）で保存します。 |
+| `comments` | [選手コメント](https://www.boatrace-tsu.com/modules/yosou/group-syussou.php?day=20261219&race=12&kind=1&if=1)の当該欄のみ。過去コメントは除外し、発言時刻はNULLです。 |
+
+[モーター](https://www.boatrace-tsu.com/modules/datafile/?page=index_motorrank)は当節を含む右表、[ボート](https://www.boatrace-tsu.com/modules/datafile/?page=index_boat)は番号一覧を使います。使用開始日はどちらも確認時点で2026-12-10です。再処理は画面ごとに `--page` または機材の `--kind` と `--metadata` で対応する `.html.meta.json` を指定します。
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 09 --kind motor --start-date 2026-12-10
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 09 --kind boat --start-date 2026-12-10
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 09 --date 2026-12-19 --race 12
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 09 --start-date 2026-12-19 --end-date 2026-12-19
+```
+
 ## 蒲郡の独自展示・機力評価・コメント・機材交換（Phase 10）
 
 2026-12-20に蒲郡公式の12月17日・19日分と展示前の20日分を確認しました。先に対象日の番組を取り込んでください。
