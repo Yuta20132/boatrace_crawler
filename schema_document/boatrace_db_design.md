@@ -470,7 +470,8 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 | `acceleration_rating` | VARCHAR(32) | 任意 | 津の出走表・蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績・OMの出足。画像なら凡例で意味を確認して対応する表示記号を保存 |
 | `straight_rating` | VARCHAR(32) | 任意 | 津の出走表・蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績・OMの伸足。画像なら凡例で意味を確認して対応する表示記号を保存 |
 | `turn_rating` | VARCHAR(32) | 任意 | 蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績の回足、浜名湖・尼崎の直前気配の回り足、OMの回足。画像なら凡例で意味を確認して対応する表示記号を保存 |
-| `approach_rating` | VARCHAR(32) | 任意 | 浜名湖・尼崎公式 直前予想の直前気配「行き足」の表示記号 |
+| `acceleration_turn_rating` | VARCHAR(32) | 任意 | 宮島の「出足・回足」を表す単一記号。既存行はNULL |
+| `approach_rating` | VARCHAR(32) | 任意 | 宮島の行足、浜名湖・尼崎公式 直前予想の直前気配「行き足」の表示記号 |
 | `pit_exit_rating` | VARCHAR(32) | 任意 | 浜名湖・尼崎公式 直前予想の直前気配「ピット離れ」の表示記号 |
 
 ## 21　`racer_comments`

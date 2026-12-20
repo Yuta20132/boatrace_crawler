@@ -17,6 +17,8 @@ from boatrace_crawler.parsers.equipment_report import (
     parse_kiryu_report,
 )
 from boatrace_crawler.parsers.heiwajima import motor_roster
+from boatrace_crawler.parsers.miyajima import parse_draw
+from boatrace_crawler.parsers.open_api.models import JST
 from boatrace_crawler.parsers.toda import parse_toda_report
 from boatrace_crawler.repositories.attempts import finish
 from boatrace_crawler.repositories.attempts import start as start_attempt
@@ -52,6 +54,7 @@ def collect_equipment(
     ids = {}
     attempts = {}
     bodies = {}
+    received = {}
     with job_lock(engine, f"equipment:{engine.url.database}:{stadium}") as sessions:
         try:
             for i, (source, url) in enumerate(urls.items()):
@@ -77,6 +80,7 @@ def collect_equipment(
                     write_metadata(root, raw)
                 ids[source] = register_fetch(sessions, raw)
                 bodies[source] = read_raw(root, raw)
+                received[source] = raw.fetched_at_utc.astimezone(JST).date()
             if stadium == 4:
                 notice = "heiwajima_notice"
                 source = "heiwajima_motor"
@@ -86,6 +90,13 @@ def collect_equipment(
                         motor_roster(bodies[notice], bodies[source], start),
                     )
                 }
+            elif stadium == 17:
+                notice = "miyajima_notice"
+                source = "miyajima_draw"
+                draw = parse_draw(
+                    bodies[notice], bodies[source], start, received[source]
+                )
+                rosters = {k: (source, draw[k]) for k in KINDS}
             elif kind is not None:
                 # 使用開始日と機材番号が同じ資料に掲載されている。
                 notice = next(iter(urls))

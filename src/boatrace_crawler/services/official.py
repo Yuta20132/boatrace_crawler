@@ -31,6 +31,7 @@ from boatrace_crawler.parsers.karatsu import parse_karatsu
 from boatrace_crawler.parsers.kiryu import parse_kiryu
 from boatrace_crawler.parsers.kojima import parse_kojima
 from boatrace_crawler.parsers.mikuni import parse_mikuni
+from boatrace_crawler.parsers.miyajima import parse_miyajima
 from boatrace_crawler.parsers.naruto import parse_naruto
 from boatrace_crawler.parsers.official import parse_official
 from boatrace_crawler.parsers.omura import parse_comments, parse_race
@@ -149,6 +150,7 @@ def collect_official_page(
                         "tokoname_comments",
                         "amagasaki_comments",
                         "shimonoseki_comments",
+                        "miyajima_race",
                         "naruto_ratings",
                         "wakamatsu_ratings",
                         "ashiya_comments",
@@ -286,6 +288,7 @@ def collect_official_page(
                     (
                         "suminoe_",
                         "naruto_",
+                        "miyajima_",
                         "tokoname_",
                         "tsu_",
                         "mikuni_",
@@ -300,6 +303,7 @@ def collect_official_page(
                     parser = {
                         12: parse_suminoe,
                         14: parse_naruto,
+                        17: parse_miyajima,
                         8: parse_tokoname,
                         9: parse_tsu,
                         10: parse_mikuni,
