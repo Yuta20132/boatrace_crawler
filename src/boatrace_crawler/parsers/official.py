@@ -23,6 +23,8 @@ from boatrace_crawler.parsers.open_api.models import (
 class Official(BaseModel):
     title: str | None = None
     grade: str | None = None
+    grade_number: int | None = None
+    meeting_type: str | None = None
     start: date | None = None
     end: date | None = None
     race: Race | None = None
@@ -30,6 +32,55 @@ class Official(BaseModel):
     records: list[dict] = Field(default_factory=list)
     withdrawals: dict[int, list[int]] = Field(default_factory=dict)
     night_basis: str | None = None
+
+
+# Open API codes.md の grade_number_source。出走表見出しの is- クラスと対応する。
+_RACELIST_GRADES = {
+    "SGa": 1,
+    "G1b": 2,
+    "G2b": 3,
+    "G3b": 4,
+    "ippan": 5,
+    "G1a": 6,
+}
+# 月間日程の凡例は SG・PG1 と G1・G2 を同じ色にまとめる。一意な色だけコード化する。
+_SCHEDULE_GRADES = {"Ippan": 5, "G3": 4}
+# 月間日程の凡例にある開催区分。グレード色とは別。
+_SCHEDULE_TYPES = {
+    "Lady": "オールレディース",
+    "Venus": "ヴィーナスシリーズ",
+    "Rookie": "ルーキーシリーズ",
+    "Takumi": "マスターズリーグ",
+}
+_RANKS = {"A1": 1, "A2": 2, "B1": 3, "B2": 4}
+_PREFECTURES = {
+    name: n
+    for n, name in enumerate(
+        "北海道 青森 岩手 宮城 秋田 山形 福島 茨城 栃木 群馬 埼玉 千葉 東京 神奈川 "
+        "新潟 富山 石川 福井 山梨 長野 岐阜 静岡 愛知 三重 滋賀 京都 大阪 兵庫 "
+        "奈良 和歌山 鳥取 島根 岡山 広島 山口 徳島 香川 愛媛 高知 福岡 佐賀 長崎 "
+        "熊本 大分 宮崎 鹿児島 沖縄".split(),
+        1,
+    )
+} | {
+    name: n
+    for n, name in enumerate(
+        "北海道 青森県 岩手県 宮城県 秋田県 山形県 福島県 茨城県 栃木県 群馬県 埼玉県 "
+        "千葉県 東京都 神奈川県 新潟県 富山県 石川県 福井県 山梨県 長野県 岐阜県 静岡県 "
+        "愛知県 三重県 滋賀県 京都府 大阪府 兵庫県 奈良県 和歌山県 鳥取県 島根県 岡山県 "
+        "広島県 山口県 徳島県 香川県 愛媛県 高知県 福岡県 佐賀県 長崎県 熊本県 大分県 "
+        "宮崎県 鹿児島県 沖縄県".split(),
+        1,
+    )
+}
+
+
+def _compact(value: str) -> str:
+    return re.sub(r"\s+", "", normalize("NFKC", value))
+
+
+def _code(table: dict[str, int], label: str) -> int | None:
+    return table.get(_compact(label))
 
 
 def txt(node: Tag | None) -> str:
@@ -91,7 +142,12 @@ def schedule(soup: BeautifulSoup, day: date, stadium: int) -> Official:
                 None,
             )
             return Official(
-                title=cell.a.get_text(strip=True), start=start, end=end, grade=grade
+                title=cell.a.get_text(strip=True),
+                start=start,
+                end=end,
+                grade=grade,
+                grade_number=_SCHEDULE_GRADES.get(grade) if grade else None,
+                meeting_type=_SCHEDULE_TYPES.get(grade) if grade else None,
             )
         start = end + timedelta(days=1)
     raise ValueError("日程がありません")
@@ -169,6 +225,9 @@ def program_entries(table: Tag) -> list[EntryProgram]:
                 rank_number_source=rank,
                 branch_number_source=branch,
                 birthplace_number_source=birth,
+                rank_number=_code(_RANKS, rank),
+                branch_number=_code(_PREFECTURES, branch),
+                birthplace_number=_code(_PREFECTURES, birth),
                 age=int(age),
                 weight=number(weight.removesuffix("kg")),
                 **values,
@@ -443,15 +502,17 @@ def parse_official(
         f'.heading2_area img[src$="_{stadium:02d}.png"]'
     ):
         raise ValueError("開催場が一致しません")
-    grade = next(
-        (
-            c[3:].removesuffix("a")
-            for c in heading.get("class", [])
-            if c.startswith("is-")
-        ),
+    source = next(
+        (c[3:] for c in heading.get("class", []) if c.startswith("is-")),
         None,
     )
-    obs = Official(title=heading.h2.get_text(strip=True), grade=grade)
+    # 既存の grade_label は末尾の a を除いた表記を維持する。
+    grade = source.removesuffix("a") if source else None
+    obs = Official(
+        title=heading.h2.get_text(strip=True),
+        grade=grade,
+        grade_number=_RACELIST_GRADES.get(source) if source else None,
+    )
     identity = {"hd": [f"{day:%Y%m%d}"], "jcd": [f"{stadium:02d}"]}
     labels = {
         "rankingmotor": "前検タイム",
@@ -536,6 +597,7 @@ def parse_official(
             day_number_source=day_label or None,
             day_number=int(n[1]) if n else 1 if day_label == "初日" else None,
             grade_number_source=grade,
+            grade_number=obs.grade_number,
         )
         if soup.select_one('.heading2 .is-night,.heading2 [alt="ナイター"]'):
             obs.night_basis = "official"

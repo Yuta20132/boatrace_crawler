@@ -62,7 +62,14 @@ def test_official_identity_and_entries():
     obs = parse_official(body, DAY, 24, 1, "racelist")
     assert obs.start == DAY and obs.end is None
     assert obs.race.program.closed_at_utc == datetime(2026, 12, 17, 6, 30, tzinfo=UTC)
-    assert obs.race.entries[0].local_win_rate == 0
+    assert obs.race.program.grade_number == 1 and obs.grade_number == 1
+    entry = obs.race.entries[0]
+    assert entry.local_win_rate == 0
+    assert (entry.rank_number, entry.branch_number, entry.birthplace_number) == (
+        1,
+        13,
+        27,
+    )
     assert obs.conditions == {"is_fixed_entry": True, "has_stabilizer": True}
     for d, s, n in [(DAY, 1, 1), (DAY, 24, 2), (DAY + timedelta(days=1), 24, 1)]:
         with pytest.raises(ValueError):
@@ -212,8 +219,16 @@ def test_schedule_boundary():
     <td colspan="2" class="is-gradeColorSG"><a href="/race/raceindex?jcd=24&amp;hd=20261202">選手権</a></td><td></td></tr></tbody></table>""".encode()
     obs = parse_official(body, date(2026, 12, 2), 24, None, "meeting_schedule")
     assert (obs.start, obs.end) == (date(2026, 12, 1), date(2026, 12, 2))
+    # 日程の SG 色は凡例どおり SG と PG1 を区別しない。
+    assert obs.grade == "SG" and obs.grade_number is None and obs.meeting_type is None
     with pytest.raises(ValueError):
         parse_official(body, date(2026, 12, 3), 24, None, "meeting_schedule")
+    ippan = body.replace(b"is-gradeColorSG", b"is-gradeColorIppan")
+    rookie = body.replace(b"is-gradeColorSG", b"is-gradeColorRookie")
+    parsed = parse_official(ippan, date(2026, 12, 2), 24, None, "meeting_schedule")
+    assert parsed.grade_number == 5
+    lady = parse_official(rookie, date(2026, 12, 2), 24, None, "meeting_schedule")
+    assert lady.meeting_type == "ルーキーシリーズ" and lady.grade_number is None
 
 
 def test_empty_result_and_cancelled():
