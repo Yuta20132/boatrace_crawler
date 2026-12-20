@@ -587,7 +587,7 @@ def _stadium_jobs(
 ) -> None:
     if stadium == 3 and page == "ratings":
         page = "race"
-    if stadium == 20 and page == "comments":
+    if stadium in (14, 20) and page == "comments":
         page = "ratings"
     pages = STADIUM_PAGES.get(stadium)
     daily_pages = {4: ("ratings",), 7: ("ratings", "comments"), 24: ("comments",)}.get(
@@ -601,7 +601,7 @@ def _stadium_jobs(
         or (race and daily_page)
     ):
         raise typer.BadParameter(
-            "場・期間・画面・R番号を確認してください（before は浜名湖・尼崎、motor は常滑のみ）"
+            "場・期間・画面・R番号を確認してください（before は浜名湖・尼崎・鳴門、motor は常滑のみ）"
         )
     name = STADIUMS[stadium - 1]
     if backfill and last >= today_jst():
@@ -676,7 +676,7 @@ def collect_stadium(
     page: StadiumPage = "all",
     metadata: Path | None = None,
 ) -> None:
-    """桐生・戸田・江戸川・平和島・多摩川・浜名湖・蒲郡・常滑・津・三国・びわこ・住之江・尼崎・下関・若松・芦屋・唐津・大村の独自展示、機力評価、コメントを収集または再処理する。"""
+    """桐生・戸田・江戸川・平和島・多摩川・浜名湖・蒲郡・常滑・津・三国・びわこ・住之江・尼崎・鳴門・下関・若松・芦屋・唐津・大村の独自展示、機力評価、コメントを収集または再処理する。"""
     day = _day(race_date)
     _stadium_jobs(day, day, stadium, race, page, metadata, False, False)
 
@@ -690,7 +690,7 @@ def backfill_stadium(
     page: StadiumPage = "all",
     force: ForceOption = False,
 ) -> None:
-    """登録済みの桐生・戸田・江戸川・平和島・多摩川・浜名湖・蒲郡・常滑・津・三国・びわこ・住之江・尼崎・下関・若松・芦屋・唐津・大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
+    """登録済みの桐生・戸田・江戸川・平和島・多摩川・浜名湖・蒲郡・常滑・津・三国・びわこ・住之江・尼崎・鳴門・下関・若松・芦屋・唐津・大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
     _stadium_jobs(
         _day(start_date), _day(end_date), stadium, race, page, None, True, force
     )
