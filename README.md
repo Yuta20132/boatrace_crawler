@@ -531,3 +531,14 @@ python -m boatrace_crawler.cli backfill-stadium --stadium 5 --start-date 2026-12
 python -m boatrace_crawler.cli collect-equipment --stadium 5 --kind motor --start-date 2026-04-18
 python -m boatrace_crawler.cli collect-equipment --stadium 5 --kind boat --start-date 2026-04-18
 ```
+
+## びわこの独自展示・機材交換（Phase 10）
+
+[公式のオリジナル展示](https://www.boatrace-biwako.jp/modules/yosou/cyokuzen.php?day=20261212&race=1&if=1&kind=2)を番組取り込み後に取得します。開催日とRを選択中のリンクで照合し、調整重量の行を除きます。 枠と登録番号を番組と照合し、一周・まわり足・直線を秒で保存します。記者予想は機力評価や選手発言に含めません。機材は公式一覧の使用開始日と指定日が一致するときに登録します。
+
+```bash
+python -m boatrace_crawler.cli collect-stadium --stadium 11 --date 2026-12-12 --race 1
+python -m boatrace_crawler.cli backfill-stadium --stadium 11 --start-date 2026-12-12 --end-date 2026-12-12
+python -m boatrace_crawler.cli collect-equipment --stadium 11 --kind motor --start-date 2026-04-08
+python -m boatrace_crawler.cli collect-equipment --stadium 11 --kind boat --start-date 2026-04-08
+```
