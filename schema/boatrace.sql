@@ -339,16 +339,16 @@ CREATE TABLE `original_exhibitions` (
   PRIMARY KEY (race_id, entry_number, fetch_id),
   FOREIGN KEY (race_id, entry_number) REFERENCES race_entries (race_id, entry_number),
   FOREIGN KEY (fetch_id) REFERENCES source_fetches (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='各場公式の展示表（大村 OM・浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋・三国・唐津・桐生・戸田・江戸川・鳴門・宮島・福岡・児島）｜枠別の独自計測・展示評価';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='各場公式の展示表（大村 OM・浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋・三国・唐津・桐生・戸田・江戸川・鳴門・宮島・徳山・福岡・児島）｜枠別の独自計測・展示評価';
 
 CREATE TABLE `entry_motor_ratings` (
   `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
   `entry_number` TINYINT UNSIGNED NOT NULL COMMENT 'Open APIの枠キーB、場公式の艇番。進入順に依存しない',
   `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
   `motor_rating` VARCHAR(32) NULL COMMENT '平和島のおかぺん評価、桐生のモーター素性、唐津の出走表の素性、蒲郡のモーターパワー（前節までの10段階・新）、芦屋のモーター履歴の前節評価、常滑のモーター履歴の評価、浜名湖・尼崎のモーター評価・履歴の評価、直前気配のモーター評価、OMのM評価。画像なら凡例で意味を確認して対応する表示記号を保存',
-  `acceleration_rating` VARCHAR(32) NULL COMMENT '福岡の出走表の出足、鳴門のモーター評価、児島のモーター評価、平和島のおかぺん評価、江戸川・唐津・津の出走表・蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績・OMの出足。画像なら凡例で意味を確認して対応する表示記号を保存',
-  `straight_rating` VARCHAR(32) NULL COMMENT '福岡の伸び足、宮島の伸び、鳴門のモーター評価、児島のモーター評価、平和島のおかぺん評価、江戸川・唐津・津の出走表・蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績・OMの伸足。画像なら凡例で意味を確認して対応する表示記号を保存',
-  `turn_rating` VARCHAR(32) NULL COMMENT '福岡のまわり足、蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績の回足、浜名湖・尼崎の直前気配の回り足、OMの回足。画像なら凡例で意味を確認して対応する表示記号を保存',
+  `acceleration_rating` VARCHAR(32) NULL COMMENT '徳山・福岡の出走表の出足、鳴門のモーター評価、児島のモーター評価、平和島のおかぺん評価、江戸川・唐津・津の出走表・蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績・OMの出足。画像なら凡例で意味を確認して対応する表示記号を保存',
+  `straight_rating` VARCHAR(32) NULL COMMENT '徳山の伸足、福岡の伸び足、宮島の伸び、鳴門のモーター評価、児島のモーター評価、平和島のおかぺん評価、江戸川・唐津・津の出走表・蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績・OMの伸足。画像なら凡例で意味を確認して対応する表示記号を保存',
+  `turn_rating` VARCHAR(32) NULL COMMENT '徳山の回足、福岡のまわり足、蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績の回足、浜名湖・尼崎の直前気配の回り足、OMの回足。画像なら凡例で意味を確認して対応する表示記号を保存',
   `acceleration_turn_rating` VARCHAR(32) NULL COMMENT '宮島公式 モーター評価「出足・回足」の単一記号',
   `approach_rating` VARCHAR(32) NULL COMMENT '宮島の行足、浜名湖・尼崎公式 直前予想の直前気配「行き足」の表示記号',
   `pit_exit_rating` VARCHAR(32) NULL COMMENT '浜名湖・尼崎公式 直前予想の直前気配「ピット離れ」の表示記号',
@@ -365,7 +365,7 @@ CREATE TABLE `racer_comments` (
   `race_id` BIGINT UNSIGNED NULL COMMENT '発言の対象レースがページで特定できる場合のraces.id',
   `published_at_utc` DATETIME(6) NULL COMMENT 'CMの掲載日＋表示時刻。日付・時刻を確定できた場合のみUTC化',
   `comment_type` VARCHAR(16) NOT NULL COMMENT '発言に付く前検・直前・レース後などのラベルを正規化。判別不能はunknown',
-  `body` TEXT NOT NULL COMMENT '宮島・福岡の選手コメント、住之江の新聞5社特設サイトのprogram[0][].comment、鳴門の選手コメント、児島の選手コメント、蒲郡の前日記事・本日記事、大村CM・OM、浜名湖の選手成績「前日」、三国の選手成績、唐津の選手コメント（前日/直前）、常滑・津・尼崎・下関・若松・芦屋の選手コメント欄の本文',
+  `body` TEXT NOT NULL COMMENT '宮島・徳山・福岡の選手コメント、住之江の新聞5社特設サイトのprogram[0][].comment、鳴門の選手コメント、児島の選手コメント、蒲郡の前日記事・本日記事、大村CM・OM、浜名湖の選手成績「前日」、三国の選手成績、唐津の選手コメント（前日/直前）、常滑・津・尼崎・下関・若松・芦屋の選手コメント欄の本文',
   `meeting_id` BIGINT UNSIGNED NULL COMMENT '大村・浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋の開催節を公式日程と照合した meetings.id',
   `page_date` DATE NULL COMMENT '浜名湖・常滑・津・尼崎・下関・若松の選択日data-day、蒲郡の日別JSのURL、芦屋の選択タブのリンクdayまたは大村CMのリンクdayで照合した対象開催日（JST）。発言日時とは別。旧行はNULL',
   PRIMARY KEY (fetch_id, item_index),
@@ -376,7 +376,7 @@ CREATE TABLE `racer_comments` (
   FOREIGN KEY (meeting_id) REFERENCES meetings (id),
   FOREIGN KEY (racer_number) REFERENCES racers (racer_number),
   FOREIGN KEY (stadium_number) REFERENCES stadiums (stadium_number)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='宮島・福岡の選手コメント、住之江の新聞5社特設サイトのprogram[0][].comment、鳴門の選手コメント、児島の選手コメント、蒲郡の前日記事・本日記事、大村CM・OM、浜名湖の選手成績、三国の選手成績、唐津の選手コメント（前日/直前）、常滑・津・尼崎・下関・若松・芦屋の選手コメント｜取得ページ内の1発言';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='宮島・徳山・福岡の選手コメント、住之江の新聞5社特設サイトのprogram[0][].comment、鳴門の選手コメント、児島の選手コメント、蒲郡の前日記事・本日記事、大村CM・OM、浜名湖の選手成績、三国の選手成績、唐津の選手コメント（前日/直前）、常滑・津・尼崎・下関・若松・芦屋の選手コメント｜取得ページ内の1発言';
 
 CREATE TABLE `pre_inspections` (
   `meeting_id` BIGINT UNSIGNED NOT NULL COMMENT '公式日程の場・節初日で meetings.id を解決',

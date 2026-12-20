@@ -59,6 +59,7 @@ STADIUM_PAGES = {
     14: {"race": "naruto_race", "ratings": "naruto_ratings", "before": "naruto_before"},
     16: {"race": "kojima_race", "ratings": "kojima_ratings"},
     17: {key: f"miyajima_{key}" for key in ("race",)},
+    18: {"race": "tokuyama_race", "ratings": "tokuyama_ratings"},
     22: {"race": "fukuoka_race", "ratings": "fukuoka_ratings"},
     19: {key: f"shimonoseki_{key}" for key in ("race", "ratings", "comments")},
     20: {"race": "wakamatsu_race", "ratings": "wakamatsu_ratings"},
@@ -115,6 +116,15 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
         return f"https://www.kojimaboat.jp/asp/kyogi/16/pc/{key}{race:02d}.htm"
     if stadium == 17 and page == "miyajima_race" and race and 1 <= race <= 12:
         return f"https://www.boatrace-miyajima.com/race_common/require/kaisai_reload.php?race={race}&date={day:%Y%m%d}"
+    if (
+        stadium == 18
+        and page in STADIUM_PAGES[18].values()
+        and race
+        and 1 <= race <= 12
+    ):
+        if page == "tokuyama_race":
+            return f"https://www.boatrace-tokuyama.jp/tenji-keisoku/pc/?day={day:%Y%m%d}&race={race:02d}"
+        return f"https://www.boatrace-tokuyama.jp/modules/yosou/syussou.php?day={day:%Y%m%d}&race={race}&if=1"
     if (
         stadium == 22
         and page in STADIUM_PAGES[22].values()
@@ -213,6 +223,7 @@ def equipment_urls(
         14,
         15,
         16,
+        18,
         19,
         20,
         21,
@@ -244,6 +255,13 @@ def equipment_urls(
             return {
                 f"gamagori_{kind}": f"{GAMAGORI}/contents/01history/01history_{kind}0703.htm"
             }
+        if stadium == 18:
+            base = "https://www.boatrace-tokuyama.jp/modules/datafile/"
+            return {
+                f"tokuyama_{kind}": base
+                if kind == "motor"
+                else base + "?page=index_boat"
+            }
         site = {
             5: "tamagawa",
             6: "hamanako",
@@ -272,7 +290,7 @@ def equipment_urls(
         }
     if stadium != 24 or kind is not None:
         raise ValueError(
-            "江戸川・多摩川・浜名湖・蒲郡・常滑・津・三国・びわこ・住之江・尼崎・鳴門・丸亀・児島・下関・若松・芦屋・唐津は --kind motor または boat を指定してください。福岡は boat のみです。大村は両方を一括取得します"
+            "江戸川・多摩川・浜名湖・蒲郡・常滑・津・三国・びわこ・住之江・尼崎・鳴門・丸亀・児島・徳山・下関・若松・芦屋・唐津は --kind motor または boat を指定してください。福岡は boat のみです。大村は両方を一括取得します"
         )
     base = "https://omurakyotei.jp"
     return {

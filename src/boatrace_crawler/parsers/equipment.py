@@ -92,6 +92,8 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
     doc = BeautifulSoup(body.decode(), "lxml")
     if stadium == 12:
         return _suminoe_roster(doc, start, kind)
+    if stadium == 18:
+        return _tokuyama_roster(doc, start, kind)
     if stadium == 22:
         return _fukuoka_roster(doc, start, kind)
     if stadium == 16:
@@ -375,6 +377,51 @@ def _suminoe_roster(doc: BeautifulSoup, start: date, kind: Kind) -> list[int]:
         numbers.add(number)
     if not numbers:
         raise ValueError("住之江の機材一覧が空です")
+    return sorted(numbers)
+
+
+def _tokuyama_roster(doc: BeautifulSoup, start: date, kind: Kind) -> list[int]:
+    from urllib.parse import parse_qs, urlsplit
+
+    label = "モーター" if kind == "motor" else "ボート"
+    title = "モーターデータ" if kind == "motor" else "ボートデータ"
+    dates = re.findall(
+        rf"現{label}の使用開始\s*[：:]\s*(\d+年\d+月\d+日)", doc.get_text(strip=True)
+    )
+    tables = doc.select("table.c_table.u-mt_25")
+    if (
+        not doc.title
+        or doc.title.get_text(strip=True) != f"ボートレース徳山 Official Site - {title}"
+        or len(dates) != 1
+        or datetime.strptime(dates[0], "%Y年%m月%d日").date() != start
+        or len(tables) != 1
+        or tables[0].select_one("thead th").get_text(strip=True) != label + "番号"
+    ):
+        raise ValueError("徳山の機材一覧・使用開始日が一致しません")
+    numbers = set()
+    for row in tables[0].select(":scope > tbody > tr"):
+        cell = row.find("td", recursive=False)
+        if not cell:
+            raise ValueError("徳山の機材番号欄が不正です")
+        if kind == "motor":
+            link = cell.a
+            if not link:
+                raise ValueError("徳山の機番リンクがありません")
+            number = int(link.get_text(strip=True))
+            params = parse_qs(urlsplit(link.get("href", "")).query)
+            if params.get("page") != ["index_motor_hist"] or params.get("motor_no") != [
+                str(number)
+            ]:
+                raise ValueError("徳山のモーター履歴と番号が一致しません")
+        else:
+            if "boat_no" not in cell.get("class", []) or cell.a:
+                raise ValueError("徳山のボート番号欄が不正です")
+            number = int(cell.get_text(strip=True))
+        if not 1 <= number <= 65535 or number in numbers:
+            raise ValueError("徳山の機材番号が範囲外または重複しています")
+        numbers.add(number)
+    if not numbers:
+        raise ValueError("徳山の機材一覧が空です")
     return sorted(numbers)
 
 
