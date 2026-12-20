@@ -91,7 +91,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli import-raw --d
 | `archive_zip` | 2020年から前年まで。1月1日〜12月31日の通年のみ。原文は年初のディレクトリに保存し、全メンバーを同じ取得IDで一括公開 |
 | `programs_v3` / `results_v2` | 旧番組／結果の補完。結果から出走表を作成しない |
 
-同じ範囲で再実行すると、完了済みの取得元・日（ZIPは年）をスキップします。`--force` は再取得です。保存済みの未公開原文は先に再処理し、失敗したらその対象の後続公開を止めます。独立した日を処理してから、失敗があれば非ゼロ終了します。修復後の原文は元のハッシュと一致する必要があります。取得・取り込みの成否は `collection_attempts`、実際の公開時刻は `source_fetches` で確認できます。
+同じ範囲で再実行すると、完了済みの取得元・日（ZIPは年）をスキップします。`--force` は再取得です。保存済みの未公開原文は先に再処理し、失敗したらその対象の後続公開を止めます。独立した日を処理してから、失敗があれば非ゼロ終了します。修復後の原文は元のハッシュと一致する必要があります。取得・取り込みの成否は `collection_attempts`、実際の公開時刻は `source_fetches` で確認できます。Open API の `grade_number` は、対象日の節が公式日程または出走表で登録済みなら `meetings.grade_number` にも書きます。節内でコードが一意でないときは更新しません。
 
 表示する件数は今回処理した原文の集計です。`stadium_days` は場数の日別合計、`preview_missing` は展示タイムがない枠の割合、`pending_results` は結果ブロック未掲載数、`missing_payouts` は結果があり払戻明細がないレース数です。未提供の指標は N/A です。過去版の取得日時を締切前に戻す処理はありません。
 
@@ -135,6 +135,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-period
 ```
 
 - `all` は出走表 `racelist`、直前 `beforeinfo`、結果 `raceresult` の3画面です。単独指定もできます。R省略時は1〜12R、未判定のみの場合は登録済みのレースが対象です。期間指定では成功済みの画面をスキップし、`--force` で再取得します。
+- 出走表の見出しクラス `is-SGa` / `is-G1a` / `is-G1b` / `is-G2b` / `is-G3b` / `is-ippan` は [APIコード表](https://github.com/boatraceopenapi/api/blob/gh-pages/docs/v1/codes.md) のグレードコードへ変換し、`race_programs.grade_number` と節の `grade_number` に保存します。級別 `A1`〜`B2` と支部・出身地の表示も同コード表の番号にします。月間日程の色は凡例が `SG・PG1` と `G1・G2` をまとめるため、一意な `一般` と `G3` だけコード化します。凡例のオールレディース・ヴィーナスシリーズ・ルーキーシリーズ・マスターズリーグは `meeting_type` に残します。
 - 節単位はRを省略し、月間日程 `meeting_schedule` または初日の分かる出走表の登録後に、前検 `rankingmotor`、得点率 `pointrank`、告知 `information` を個別指定します。前検は取得済みの節をスキップします。欠場・帰郷は日付・R・登録番号を照合できる場合のみ反映します。風向は公式の画像クラスも保持します。
 - `collect-period` は適用年と前期1・後期2を指定します。LZHの展開にはmacOSのtarまたはLinuxのbsdtar（Docker同梱）が必要です。開催日のない期別資料は適用期で管理します。
 - どちらのコマンドも同じ対象を指定して `--metadata 原文の.meta.json` で単一画面・ファイルを再処理できます。取得IDと初回公開時刻を維持します。

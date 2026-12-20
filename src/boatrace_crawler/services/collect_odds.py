@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from boatrace_crawler.clients.base import HttpFetcher
@@ -64,6 +64,12 @@ def collect_page(
                 if cached:
                     return cached, 0
             attempt = start(session, page, day, f"{mode}:{stadium:02d}:{race}R", url)
+            session.execute(
+                text(
+                    "UPDATE collection_attempts SET stadium_number=:s,race_number=:r WHERE id=:a"
+                ),
+                dict(s=stadium, r=race, a=attempt),
+            )
         fid = http = size = None
         try:
             if raw is None:

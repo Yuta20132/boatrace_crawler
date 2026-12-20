@@ -34,11 +34,13 @@ def _meeting(
         end=obs.end,
         fid=fid,
         grade=obs.grade,
+        grade_number=obs.grade_number,
+        meeting_type=obs.meeting_type,
     )
     if obs.start and page in ("racelist", "meeting_schedule"):
         session.execute(
-            text("""INSERT INTO meetings(stadium_number,start_date,end_date,title,fetch_id)
-        VALUES(:s,:start,:end,:title,:fid) ON DUPLICATE KEY UPDATE id=id"""),
+            text("""INSERT INTO meetings(stadium_number,start_date,end_date,title,grade_number,meeting_type,fetch_id)
+        VALUES(:s,:start,:end,:title,:grade_number,:meeting_type,:fid) ON DUPLICATE KEY UPDATE id=id"""),
             params,
         )
         mid = session.scalar(
@@ -49,21 +51,29 @@ def _meeting(
         )
         params["mid"] = mid
         old = session.execute(
-            text("""SELECT v.end_date,v.title,v.grade_label FROM meeting_versions v JOIN source_fetches f ON f.id=v.fetch_id
+            text("""SELECT v.end_date,v.title,v.grade_label,v.grade_number,v.meeting_type FROM meeting_versions v JOIN source_fetches f ON f.id=v.fetch_id
          WHERE meeting_id=:mid AND f.source_kind=:page AND f.available_at_utc IS NOT NULL
          ORDER BY f.fetched_at_utc DESC,f.id DESC LIMIT 1"""),
             params | dict(page=page),
         ).first()
-        if old != (obs.end, obs.title, obs.grade):
+        if old != (
+            obs.end,
+            obs.title,
+            obs.grade,
+            obs.grade_number,
+            obs.meeting_type,
+        ):
             session.execute(
                 text(
-                    "INSERT INTO meeting_versions(meeting_id,fetch_id,end_date,title,grade_label) VALUES(:mid,:fid,:end,:title,:grade)"
+                    """INSERT INTO meeting_versions(meeting_id,fetch_id,end_date,title,grade_label,grade_number,meeting_type)
+                    VALUES(:mid,:fid,:end,:title,:grade,:grade_number,:meeting_type)"""
                 ),
                 params,
             )
         session.execute(
             text("""UPDATE meetings m JOIN source_fetches prev ON prev.id=m.fetch_id
-        JOIN source_fetches cur ON cur.id=:fid SET m.end_date=COALESCE(:end,m.end_date),m.title=:title,m.fetch_id=:fid
+        JOIN source_fetches cur ON cur.id=:fid SET m.end_date=COALESCE(:end,m.end_date),m.title=:title,
+        m.grade_number=COALESCE(:grade_number,m.grade_number),m.meeting_type=COALESCE(:meeting_type,m.meeting_type),m.fetch_id=:fid
         WHERE m.id=:mid AND (prev.fetched_at_utc,prev.id)<(cur.fetched_at_utc,cur.id)"""),
             params,
         )

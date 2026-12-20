@@ -398,6 +398,29 @@ def save_daily(
         if changed:
             session.execute(tables[name].insert(), changed)
     _save_results(session, tables, by_id, fetch_id, source)
+    if source in ("open_api", "archive", "archive_zip", "programs_v3"):
+        _meeting_grades(session, day, fetch_id)
+
+
+def _meeting_grades(session: Session, day: date, fetch_id: int) -> None:
+    # 節が既にある日だけ、同一節で一意な Open API のグレードコードを meetings に書く。
+    rows = session.execute(
+        text("""SELECT r.meeting_id, p.grade_number FROM races r
+        JOIN race_programs p ON p.race_id=r.id AND p.fetch_id=:fid
+        WHERE r.race_date=:day AND r.meeting_id IS NOT NULL AND p.grade_number IS NOT NULL"""),
+        dict(day=day, fid=fetch_id),
+    ).all()
+    grades: dict[int, set[int]] = {}
+    for meeting_id, grade in rows:
+        grades.setdefault(meeting_id, set()).add(grade)
+    for meeting_id, values in grades.items():
+        if len(values) == 1:
+            session.execute(
+                text(
+                    "UPDATE meetings SET grade_number=:grade WHERE id=:mid AND (grade_number IS NULL OR grade_number=:grade)"
+                ),
+                dict(grade=next(iter(values)), mid=meeting_id),
+            )
 
 
 def pre_race_observations(
