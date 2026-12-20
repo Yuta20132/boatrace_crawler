@@ -74,6 +74,7 @@ docker compose run --rm crawler python -m boatrace_crawler.cli import-raw --date
 ## DB変更と運用
 
 - ローカルの開発用スキーマ `boatrace` に取り込むデータは、開催日（JST）が **2026-11-01〜2026-12-31（両端を含む）** のものに限定する。取得日時ではなく開催日で判定する。
+- 2025年など上記期間外の開催日は、スキーマ名を `boatrace` 以外にした専用スキーマへ取り込む。`check_day` の期間制限はスキーマ名が `boatrace` のときだけ適用する。空の専用スキーマを作成し、現行DDLを適用して `seed-stadiums` を実行してから、接続先の `DB_NAME` をそのスキーマにする。手順は [README](README.md#開発用期間外の開催日2025年など) を参照する。
 
 - テーブルと各カラムのMySQL `COMMENT` に取得元を記載する。APIはJSONパス、HTMLはページ名・表示欄、生成値は計算・採番方法と単位を記す。型・NULL可否・キー・設計書を同期する。
 - `init-db boatrace.sql` は空の専用スキーマの初期化用。既存DBには差分を適用する。共有MySQLでの検証は専用テストスキーマを使い、他プロジェクトのテーブルやボリュームを操作しない。
