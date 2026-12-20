@@ -877,5 +877,62 @@ def analyze_comments(
     typer.echo(f"{day} 場{stadium} 解析={count}")
 
 
+JOBS = {
+    "daily-previous": "前日結果の再取得と補完",
+    "check-previous": "前日の欠損・重複チェック",
+    "backup": "DBバックアップと検証用DBへの復元確認",
+    "morning-program": "当日出走表・開催情報",
+    "morning-detail": "前検情報・公開済みコメント",
+    "open-api": "日別Open APIの取得・差分保存",
+    "realtime": "オッズ・展示・締切後の未公開分の選定と取得",
+    "monthly-period": "選手マスタと期別ファイルの更新確認",
+    "monitor": "失敗の連続・更新停止・空き容量の監視",
+    "resume": "再起動後の日別データ再開。締切前オッズは補完しない",
+}
+
+
+@app.command()
+def job(
+    name: Annotated[str, typer.Argument(help=" / ".join(JOBS))],
+) -> None:
+    """定期実行用の単発ジョブ。既存の取得サービスを全場に対して呼ぶ。"""
+    from boatrace_crawler.jobs.backfill import resume_daily
+    from boatrace_crawler.jobs.backup import backup
+    from boatrace_crawler.jobs.daily import (
+        check_previous,
+        daily_previous,
+        monthly_period,
+        morning_detail,
+        morning_program,
+    )
+    from boatrace_crawler.jobs.monitor import monitor
+    from boatrace_crawler.jobs.realtime import open_api_tick, realtime_tick
+    from boatrace_crawler.jobs.runner import run_job
+
+    handlers = {
+        "daily-previous": daily_previous,
+        "check-previous": check_previous,
+        "backup": backup,
+        "morning-program": morning_program,
+        "morning-detail": morning_detail,
+        "open-api": open_api_tick,
+        "realtime": realtime_tick,
+        "monthly-period": monthly_period,
+        "monitor": monitor,
+        "resume": resume_daily,
+    }
+    if name not in handlers:
+        raise typer.BadParameter("ジョブ名を確認してください")
+    try:
+        code = run_job(name, today_jst(), handlers[name])
+    except Exception as exc:
+        typer.echo(
+            str(exc) if type(exc) is ValueError else type(exc).__name__, err=True
+        )
+        raise typer.Exit(1) from exc
+    if code:
+        raise typer.Exit(code)
+
+
 if __name__ == "__main__":
     app()

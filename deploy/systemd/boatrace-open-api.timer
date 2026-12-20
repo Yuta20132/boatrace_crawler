@@ -1,0 +1,10 @@
+[Unit]
+Description=Every 10 minutes 06:00-23:59 JST Open API
+
+[Timer]
+OnCalendar=*-*-* 06..23:00/10:00 Asia/Tokyo
+Persistent=false
+Unit=boatrace-job@open-api.service
+
+[Install]
+WantedBy=timers.target

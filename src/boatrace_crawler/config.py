@@ -22,3 +22,19 @@ class RawSettings(BaseSettings):
     model_config = ENV_SETTINGS
 
     raw_data_dir: Path = Path("data/raw")
+
+
+class JobSettings(BaseSettings):
+    """定期実行の保存先と監視閾値。Composeでは /app/data 配下を使う。"""
+
+    model_config = ENV_SETTINGS
+
+    backup_dir: Path = Path("data/backup")
+    backup_verify_db: str | None = None
+    job_log_dir: Path = Path("data/logs")
+    job_lock_dir: Path = Path("data/locks")
+    # 空き容量の下限。機体の容量は環境ごとに違うため既定値は置かない。
+    monitor_min_free_mb: int | None = Field(default=None, ge=1)
+    # 日別Open APIは10分ごとなので、その2周期を更新停止の目安にする。
+    monitor_stall_minutes: int = Field(default=20, ge=1)
+    monitor_fail_streak: int = Field(default=3, ge=1)

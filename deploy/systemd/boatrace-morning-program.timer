@@ -1,0 +1,10 @@
+[Unit]
+Description=05:00 JST today's programs
+
+[Timer]
+OnCalendar=*-*-* 05:00:00 Asia/Tokyo
+Persistent=true
+Unit=boatrace-job@morning-program.service
+
+[Install]
+WantedBy=timers.target
