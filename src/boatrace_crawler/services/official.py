@@ -20,6 +20,7 @@ from boatrace_crawler.parsers.amagasaki import parse_amagasaki
 from boatrace_crawler.parsers.ashiya import parse_ashiya
 from boatrace_crawler.parsers.biwako import parse_biwako
 from boatrace_crawler.parsers.edogawa import parse_edogawa
+from boatrace_crawler.parsers.fukuoka import parse_fukuoka
 from boatrace_crawler.parsers.gamagori import (
     parse_daily_comments,
     parse_motor_marks,
@@ -151,6 +152,7 @@ def collect_official_page(
                         "amagasaki_comments",
                         "shimonoseki_comments",
                         "miyajima_race",
+                        "fukuoka_ratings",
                         "naruto_ratings",
                         "wakamatsu_ratings",
                         "ashiya_comments",
@@ -289,6 +291,7 @@ def collect_official_page(
                         "suminoe_",
                         "naruto_",
                         "miyajima_",
+                        "fukuoka_",
                         "tokoname_",
                         "tsu_",
                         "mikuni_",
@@ -304,6 +307,7 @@ def collect_official_page(
                         12: parse_suminoe,
                         14: parse_naruto,
                         17: parse_miyajima,
+                        22: parse_fukuoka,
                         8: parse_tokoname,
                         9: parse_tsu,
                         10: parse_mikuni,

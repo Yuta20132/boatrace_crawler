@@ -588,3 +588,14 @@ DB_NAME=boatrace_phase7_test python -m boatrace_crawler.cli collect-equipment --
 ```
 
 機材は[交換告知](https://www.boatrace-miyajima.com/news_detail.html?id=763)と[当節の抽選表](https://www.boatrace-miyajima.com/raceinfo_timerank.html)で確認した番号のみ登録します。表には年がないため、告知と同年で取得日と表示日が一致する場合に限定しています。
+
+## 福岡の独自展示・機力評価・選手コメント・機材交換（Phase 10）
+
+2026-12-21に12月18日の画面を確認しました。番組を先に取り込んでください。[展示情報](https://www.boatrace-fukuoka.com/modules/yosou/tenji_info.php?day=20261218&race=1&if=1)は一周・まわり足・直線（秒）を保存します。展示評価は満点の凡例が無いため保存しません。[出走表](https://www.boatrace-fukuoka.com/modules/yosou/syussou.php?day=20261218&race=1&if=1)の出足・まわり足・伸び足（◎○△×）と当該Rの選手コメントを同じ原文から保存します。過去コメントは除き、発言時刻はNULLです。
+
+```sh
+python -m boatrace_crawler.cli collect-stadium --stadium 22 --date 2026-12-18 --race 1
+python -m boatrace_crawler.cli backfill-stadium --stadium 22 --start-date 2026-12-18 --end-date 2026-12-18
+```
+
+[ボート成績](https://www.boatrace-fukuoka.com/modules/datafile/?page=index_boat)は使用開始日と番号を照合します。2026-12-21確認時点の開始日は開発用DBの対象期間外なので、専用テストDBで `collect-equipment --stadium 22 --kind boat --start-date 2026-02-18` を実行します。モーター成績には使用開始日が無いため、福岡のモーター世代は登録しません。
