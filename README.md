@@ -201,6 +201,23 @@ docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boa
 
 他場の計画は[場別ブランチ一覧](document/stadium_branches.md)を参照してください。
 
+## 唐津の独自展示・機力評価・コメント・機材交換（Phase 10）
+
+2026-12-20に12月12日の1R・12Rを確認しました。番組を取り込んだ後に実行します。
+
+| `--page` | 保存する内容 |
+|---|---|
+| `race` | [展示タイム](https://www.boatrace-karatsu.jp/modules/yosou/group-cyokuzen.php?day=20261212&race=1&if=1&kind=2)の一周・まわり足・直線（秒）と展示評価（5段階） |
+| `ratings` | [出走表・前日予想](https://www.boatrace-karatsu.jp/modules/yosou/group-syussou.php?day=20261212&race=1&if=1&kind=0)の出足・伸び足（◎○△×）と素性。欠場で機番が空の艇は評価を保存しません。 |
+| `comments` | [選手コメント](https://www.boatrace-karatsu.jp/modules/yosou/group-cyokuzen.php?day=20261212&race=1&if=1&kind=3)の前日（`previous_day`）と直前（`update`）。対象R別に取得し、履歴を除きます。発言時刻はNULLです。 |
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 23 --date 2026-12-12 --race 12
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 23 --start-date 2026-12-12 --end-date 2026-12-12
+```
+
+原文は `--page` と `--metadata` で1画面ずつ再処理します。[モーター](https://www.boatrace-karatsu.jp/modules/datafile/)と[ボート](https://www.boatrace-karatsu.jp/modules/datafile/?page=index_boat)の使用開始日は開発用DBの対象期間外です。専用テストDBで `collect-equipment --stadium 23 --kind motor --start-date 2026-09-16` と `collect-equipment --stadium 23 --kind boat --start-date 2026-03-17` を実行します。
+
 ## 丸亀の機材交換（Phase 10）
 
 2026-12-20に[モーター](https://www.marugameboat.jp/asp/htmlmade/marugame/motor/motor02.htm)と[ボート](https://www.marugameboat.jp/asp/htmlmade/marugame/boat/boat02.htm)の使用開始日・番号を確認しました。開始日が開発用DBの対象期間外なので専用テストDBで実行します。再処理は各コマンドに `--metadata` で保存済みのメタデータを1件指定します。

@@ -50,6 +50,7 @@ STADIUM_PAGES = {
     19: {key: f"shimonoseki_{key}" for key in ("race", "ratings", "comments")},
     20: {"race": "wakamatsu_race", "ratings": "wakamatsu_ratings"},
     21: {key: f"ashiya_{key}" for key in ("race", "ratings", "comments")},
+    23: {key: f"karatsu_{key}" for key in ("race", "ratings", "comments")},
     24: {"race": "omura_race", "comments": "omura_comments"},
 }
 STADIUM_SOURCES = {
@@ -77,7 +78,7 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
             kind = "motor" if page == "gamagori_ratings" else "comment"
             return f"{GAMAGORI}/js/{kind}{day:%Y%m%d}07.js"
     if (
-        stadium in (6, 8, 9, 10, 13, 19, 20, 21)
+        stadium in (6, 8, 9, 10, 13, 19, 20, 21, 23)
         and page in STADIUM_PAGES[stadium].values()
         and race
         and 1 <= race <= 12
@@ -94,6 +95,13 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
             "before": ("yosou", 1),
             "motor_rating": ("yosou", 2),
         }[page.removeprefix(site + "_")]
+        if stadium == 23:
+            group, kind = {
+                "karatsu_race": ("cyokuzen", 2),
+                "karatsu_comments": ("cyokuzen", 3),
+                "karatsu_ratings": ("syussou", 0),
+            }[page]
+            return f"{base}/group-{group}.php?{query}&if=1&kind={kind}"
         if stadium == 9:
             group = "tenji" if page == "tsu_race" else "syussou"
             kind = None if page == "tsu_ratings" else 1
@@ -114,7 +122,10 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
 def equipment_urls(
     start: date, stadium: int = 24, kind: str | None = None
 ) -> dict[str, str]:
-    if stadium in (6, 7, 8, 9, 10, 13, 15, 19, 20, 21) and kind in ("motor", "boat"):
+    if stadium in (6, 7, 8, 9, 10, 13, 15, 19, 20, 21, 23) and kind in (
+        "motor",
+        "boat",
+    ):
         if stadium == 15:
             return {
                 f"marugame_{kind}": f"https://www.marugameboat.jp/asp/htmlmade/marugame/{kind}/{kind}02.htm"
@@ -132,6 +143,7 @@ def equipment_urls(
             19: "shimonoseki",
             20: "wakamatsu",
             21: "ashiya",
+            23: "karatsu",
         }[stadium]
         base = f"{_site_origin(site)}/modules/datafile/"
         if stadium == 9 and kind == "motor":
@@ -141,7 +153,7 @@ def equipment_urls(
         }
     if stadium != 24 or kind is not None:
         raise ValueError(
-            "浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋は --kind motor または boat を指定してください。大村は両方を一括取得します"
+            "浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津は --kind motor または boat を指定してください。大村は両方を一括取得します"
         )
     base = "https://omurakyotei.jp"
     return {
