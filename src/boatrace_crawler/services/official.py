@@ -29,6 +29,7 @@ from boatrace_crawler.parsers.hamanako import parse_exhibitions, parse_ratings
 from boatrace_crawler.parsers.heiwajima import parse_heiwajima
 from boatrace_crawler.parsers.karatsu import parse_karatsu
 from boatrace_crawler.parsers.kiryu import parse_kiryu
+from boatrace_crawler.parsers.kojima import parse_kojima
 from boatrace_crawler.parsers.mikuni import parse_mikuni
 from boatrace_crawler.parsers.naruto import parse_naruto
 from boatrace_crawler.parsers.official import parse_official
@@ -219,6 +220,24 @@ def collect_official_page(
                     )
                 elif period:
                     save_period(session, parse_period(unpack(body), *period), fid)
+                elif page.startswith("kojima_"):
+                    ratings, exhibitions, comments = parse_kojima(
+                        body, day, race, page, raw.fetched_at_utc.astimezone(JST).date()
+                    )
+                    save_race(
+                        session,
+                        day,
+                        stadium,
+                        page,
+                        race,
+                        fid,
+                        ratings,
+                        exhibitions,
+                        comments,
+                    )
+                    if not (ratings or exhibitions or comments):
+                        status = "no_event"
+                        print(f"{day} 児島{race}R {page} 未掲載")
                 elif page == "edogawa_race":
                     ratings, exhibitions = parse_edogawa(body, day, race)
                     save_race(
