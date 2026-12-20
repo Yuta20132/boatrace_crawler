@@ -271,7 +271,7 @@ def save_daily(
     equipment = {
         stadium: generations(session, day, stadium=stadium)
         for stadium in {r.stadium_number for r in races if r.entries}
-        & {6, 7, 8, 9, 10, 13, 19, 20, 21, 24}
+        & {6, 7, 8, 9, 10, 13, 15, 19, 20, 21, 24}
     }
     for rid, r in by_id.items():
         if source in ("results_v2", "raceresult"):
@@ -404,7 +404,7 @@ def pre_race_observations(
             # 番組取得後に判明した世代は、予測時点で公開済みの資料から再照合する。
             race = session.execute(
                 text(
-                    "SELECT race_date, stadium_number FROM races WHERE id=:rid AND stadium_number IN (6,8,10,13,19,20,21,24)"
+                    "SELECT race_date, stadium_number FROM races WHERE id=:rid AND stadium_number IN (6,8,10,13,15,19,20,21,24)"
                 ),
                 dict(rid=race_id),
             ).first()

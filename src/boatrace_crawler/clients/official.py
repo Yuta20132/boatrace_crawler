@@ -114,7 +114,11 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
 def equipment_urls(
     start: date, stadium: int = 24, kind: str | None = None
 ) -> dict[str, str]:
-    if stadium in (6, 7, 8, 9, 10, 13, 19, 20, 21) and kind in ("motor", "boat"):
+    if stadium in (6, 7, 8, 9, 10, 13, 15, 19, 20, 21) and kind in ("motor", "boat"):
+        if stadium == 15:
+            return {
+                f"marugame_{kind}": f"https://www.marugameboat.jp/asp/htmlmade/marugame/{kind}/{kind}02.htm"
+            }
         if stadium == 7:
             return {
                 f"gamagori_{kind}": f"{GAMAGORI}/contents/01history/01history_{kind}0703.htm"
@@ -137,7 +141,7 @@ def equipment_urls(
         }
     if stadium != 24 or kind is not None:
         raise ValueError(
-            "浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋は --kind motor または boat を指定してください。大村は両方を一括取得します"
+            "浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋は --kind motor または boat を指定してください。大村は両方を一括取得します"
         )
     base = "https://omurakyotei.jp"
     return {

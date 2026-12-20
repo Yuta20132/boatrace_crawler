@@ -693,23 +693,23 @@ def collect_equipment(
     metadata: Annotated[
         list[Path] | None,
         typer.Option(
-            help="浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋は1件、大村は展望・モーター・ボートの順に3件"
+            help="浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋は1件、大村は展望・モーター・ボートの順に3件"
         ),
     ] = None,
     kind: Annotated[
         str | None,
         typer.Option(
-            help="浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋のみ motor / boat"
+            help="浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋のみ motor / boat"
         ),
     ] = None,
 ) -> None:
-    """浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋・大村の公式資料から機材の使用世代を登録する。"""
+    """浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・大村の公式資料から機材の使用世代を登録する。"""
     if not (
-        (stadium in (6, 7, 8, 9, 10, 13, 19, 20, 21) and kind in ("motor", "boat"))
+        (stadium in (6, 7, 8, 9, 10, 13, 15, 19, 20, 21) and kind in ("motor", "boat"))
         or (stadium == 24 and kind is None)
     ):
         raise typer.BadParameter(
-            "浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋は --kind motor または boat を指定、大村は種類指定なしです"
+            "浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋は --kind motor または boat を指定、大村は種類指定なしです"
         )
     name = STADIUMS[stadium - 1]
     day = _day(start_date)
