@@ -4,13 +4,17 @@ from pathlib import Path
 from sqlalchemy import Engine, text
 
 from boatrace_crawler.clients.base import HttpFetcher
-from boatrace_crawler.clients.official import equipment_urls
+from boatrace_crawler.clients.official import equipment_report_url, equipment_urls
 from boatrace_crawler.parsers.equipment import (
     KINDS,
     Kind,
     parse_notice,
     parse_roster,
     parse_site_roster,
+)
+from boatrace_crawler.parsers.equipment_report import (
+    EquipmentReport,
+    parse_kiryu_report,
 )
 from boatrace_crawler.repositories.attempts import finish
 from boatrace_crawler.repositories.attempts import start as start_attempt
@@ -128,3 +132,31 @@ def collect_equipment(
                     )
             raise
     return ids
+
+
+def inspect_report(
+    engine: Engine,
+    root: Path,
+    fetcher: HttpFetcher,
+    day: date,
+    stadium: int,
+    kind: str,
+    metadata: Path | None,
+) -> tuple[int, EquipmentReport]:
+    check_day(engine, day)
+    source, url = equipment_report_url(stadium, kind, day)
+    with job_lock(engine, f"equipment:{engine.url.database}:{stadium}") as sessions:
+        if metadata:
+            raw = load_metadata(root, metadata, source)
+            if raw.source_url != url or Path(raw.raw_path).parts[:2] != (
+                source,
+                str(day),
+            ):
+                raise ValueError("原文のURLまたは対象日が一致しません")
+        else:
+            raw = save_raw(root, source, day, fetcher.get(url), "html")
+            write_metadata(root, raw)
+        fid = register_fetch(sessions, raw)
+        report = parse_kiryu_report(read_raw(root, raw), kind, day)
+        # 世代確定に必要な情報が揃うまでは原文を未公開のまま残す。
+        return fid, report
