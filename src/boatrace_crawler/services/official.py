@@ -31,6 +31,7 @@ from boatrace_crawler.parsers.period import parse_period
 from boatrace_crawler.parsers.shimonoseki import parse_shimonoseki
 from boatrace_crawler.parsers.tide import hourly_tides
 from boatrace_crawler.parsers.tokoname import parse_tokoname
+from boatrace_crawler.parsers.tsu import parse_tsu
 from boatrace_crawler.parsers.wakamatsu import parse_wakamatsu
 from boatrace_crawler.repositories.attempts import finish, start
 from boatrace_crawler.repositories.daily import STADIUMS
@@ -131,6 +132,7 @@ def collect_official_page(
                         "shimonoseki_comments",
                         "wakamatsu_ratings",
                         "ashiya_comments",
+                        "tsu_comments",
                         "gamagori_comments",
                         "gamagori_ratings",
                     )
@@ -208,10 +210,18 @@ def collect_official_page(
                     if not comments:
                         status = "no_event"
                 elif page.startswith(
-                    ("tokoname_", "amagasaki_", "shimonoseki_", "wakamatsu_", "ashiya_")
+                    (
+                        "tokoname_",
+                        "tsu_",
+                        "amagasaki_",
+                        "shimonoseki_",
+                        "wakamatsu_",
+                        "ashiya_",
+                    )
                 ):
                     parser = {
                         8: parse_tokoname,
+                        9: parse_tsu,
                         13: parse_amagasaki,
                         19: parse_shimonoseki,
                         20: parse_wakamatsu,
