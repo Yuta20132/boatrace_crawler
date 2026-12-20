@@ -2,11 +2,11 @@
 
 大村以外の23場は **1場につき1ブランチ・1 PR** で追加する。最初の対応は[浜名湖（06）の4項目](../README.md#浜名湖の独自展示機力評価コメント機材交換phase-10)。
 
-対象は各場公式の独自展示、機力評価、選手コメント、機材交換。Open APIの日別取得、全国公式オッズ、相対風向は既存の共通処理を使う。現時点で `collect-stadium`、`backfill-stadium`、`collect-equipment` は浜名湖（06）・蒲郡（07）・常滑（08）・津（09）・三国（10）・尼崎（13）・下関（19）・若松（20）・芦屋（21）・唐津（23）・大村（24）に対応。丸亀（15）は `collect-equipment` のみ。
+対象は各場公式の独自展示、機力評価、選手コメント、機材交換。Open APIの日別取得、全国公式オッズ、相対風向は既存の共通処理を使う。現時点で `collect-stadium`、`backfill-stadium`、`collect-equipment` は浜名湖（06）・蒲郡（07）・常滑（08）・津（09）・三国（10）・尼崎（13）・下関（19）・若松（20）・芦屋（21）・唐津（23）・大村（24）に対応。戸田（02）は独自展示と機材資料の確認、桐生（01）は機材資料の確認、丸亀（15）は `collect-equipment` のみ。
 
 ## ブランチ一覧と着手順
 
-[実装手順書のPhase 10](boatrace_crawler_implementation.md#phase-10他場への独自データ収集の展開)に沿った着手順の案。残り11場は未着手で、掲載状況は未確認。「掲載調査」は4項目の有無と過去日を指定できるかの確認から始める。
+[実装手順書のPhase 10](boatrace_crawler_implementation.md#phase-10他場への独自データ収集の展開)に沿った着手順の案。残り10場は未着手で、掲載状況は未確認。「掲載調査」は4項目の有無と過去日を指定できるかの確認から始める。
 
 | 順 | 場番号 | 場名 | ブランチ | 最初に調べる項目 |
 |---:|:---:|---|---|---|
@@ -21,8 +21,8 @@
 | 9 | 10 | 三国 | `codex/phase10-10-mikuni` | [独自展示・コメント・機材交換を実装済み](../README.md#三国の独自展示コメント機材交換phase-10)。機力評価は未確認。[PR #20](https://github.com/Yuta20132/boatrace_crawler/pull/20) |
 | 10 | 15 | 丸亀 | `codex/phase10-15-marugame` | [機材交換のみ対応](../README.md#丸亀の機材交換phase-10)。独自展示・機力評価・コメントは未確認。[PR #21](https://github.com/Yuta20132/boatrace_crawler/pull/21) |
 | 11 | 23 | 唐津 | `codex/phase10-23-karatsu` | [独自展示・機力評価・コメント・機材交換を実装済み](../README.md#唐津の独自展示機力評価コメント機材交換phase-10) |
-| 12 | 01 | 桐生 | `codex/phase10-01-kiryu` | [機材資料の確認・原文保存](../README.md#桐生の機材資料phase-10)。世代登録・レース別項目は未対応 |
-| 13 | 02 | 戸田 | `codex/phase10-02-toda` | 掲載調査 |
+| 12 | 01 | 桐生 | `codex/phase10-01-kiryu` | [機材資料の確認・原文保存](../README.md#桐生の機材資料phase-10)。世代登録・レース別項目は未対応。[PR #24](https://github.com/Yuta20132/boatrace_crawler/pull/24) |
+| 13 | 02 | 戸田 | `codex/phase10-02-toda` | [独自展示・機材資料の確認](../README.md#戸田の独自展示機材資料phase-10)。機力評価・選手発言・世代登録は未対応 |
 | 14 | 03 | 江戸川 | `codex/phase10-03-edogawa` | 掲載調査 |
 | 15 | 04 | 平和島 | `codex/phase10-04-heiwajima` | 掲載調査 |
 | 16 | 05 | 多摩川 | `codex/phase10-05-tamagawa` | 掲載調査 |

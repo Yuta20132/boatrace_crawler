@@ -16,6 +16,7 @@ from boatrace_crawler.parsers.equipment_report import (
     EquipmentReport,
     parse_kiryu_report,
 )
+from boatrace_crawler.parsers.toda import parse_toda_report
 from boatrace_crawler.repositories.attempts import finish
 from boatrace_crawler.repositories.attempts import start as start_attempt
 from boatrace_crawler.repositories.equipment import save_generation
@@ -154,9 +155,12 @@ def inspect_report(
             ):
                 raise ValueError("原文のURLまたは対象日が一致しません")
         else:
-            raw = save_raw(root, source, day, fetcher.get(url), "html")
+            raw = save_raw(
+                root, source, day, fetcher.get(url), "xml" if stadium == 2 else "html"
+            )
             write_metadata(root, raw)
         fid = register_fetch(sessions, raw)
-        report = parse_kiryu_report(read_raw(root, raw), kind, day)
+        parser = {1: parse_kiryu_report, 2: parse_toda_report}[stadium]
+        report = parser(read_raw(root, raw), kind, day)
         # 世代確定に必要な情報が揃うまでは原文を未公開のまま残す。
         return fid, report

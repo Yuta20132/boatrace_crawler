@@ -31,6 +31,7 @@ def official_url(day: date, stadium: int, race: int | None, page: str) -> str:
 
 GAMAGORI = "https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml"
 STADIUM_PAGES = {
+    2: {"race": "toda_race"},
     7: {key: f"gamagori_{key}" for key in ("race", "ratings", "comments")},
     6: {
         "race": "hamanako_race",
@@ -71,6 +72,8 @@ def _site_origin(site: str) -> str:
 
 
 def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
+    if stadium == 2 and page == "toda_race" and race and 1 <= race <= 12:
+        return f"https://www.boatrace-toda.jp/xml/kaisai/{day:%Y%m%d}/race_table_original_{race:02d}.xml"
     if stadium == 7:
         if page == "gamagori_race" and race and 1 <= race <= 12:
             return f"{GAMAGORI}/time/time{day:%Y%m%d}07{race:02d}.htm"
@@ -166,6 +169,13 @@ def equipment_urls(
 def equipment_report_url(stadium: int, kind: str, day: date) -> tuple[str, str]:
     if kind not in ("motor", "boat"):
         raise ValueError("機材は motor または boat を指定してください")
+    if stadium == 2:
+        # 公式XMLのパスは moter 表記。
+        key = "moter" if kind == "motor" else "boat"
+        return (
+            f"toda_{kind}_report",
+            f"https://www.boatrace-toda.jp/xml/ranking/{key}_ranking_{day:%Y%m%d}.xml",
+        )
     if stadium == 1:
         return (
             f"kiryu_{kind}_report",
