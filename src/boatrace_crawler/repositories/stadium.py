@@ -1,7 +1,7 @@
 from dataclasses import asdict
 from datetime import date
 
-from sqlalchemy import MetaData, Table, text
+from sqlalchemy import MetaData, Table, bindparam, text
 from sqlalchemy.orm import Session
 
 from boatrace_crawler.parsers.exhibition import Exhibition
@@ -60,6 +60,8 @@ def save_race(
     ratings: list[Rating | BeforeRating],
     exhibitions: list[Exhibition],
     comments: list[Comment] | None = None,
+    *,
+    racer_names: dict[int, str] | None = None,
 ) -> None:
     rid = session.scalar(
         text(
@@ -70,6 +72,22 @@ def save_race(
     if rid is None:
         raise ValueError("先に対象場の番組を取り込んでください")
     expected = _programs(session, rid)
+    if racer_names:
+        # 戸田の展示XMLには登録番号がないため番組の登録番号から氏名を照合する。
+        names = dict(
+            session.execute(
+                text(
+                    "SELECT racer_number,name FROM racers WHERE racer_number IN :ids"
+                ).bindparams(bindparam("ids", expanding=True)),
+                dict(ids=[r for r, _ in expected.values()]),
+            ).all()
+        )
+        actual = {
+            lane: "".join((names.get(racer) or "").split())
+            for lane, (racer, _) in expected.items()
+        }
+        if actual != racer_names or len(set(actual.values())) != 6:
+            raise ValueError("番組と戸田の展示の枠・選手名が一致しません")
     for row in exhibitions:
         if (
             row.racer_number is not None

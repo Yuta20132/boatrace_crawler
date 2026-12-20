@@ -32,6 +32,7 @@ from boatrace_crawler.parsers.open_api.models import JST
 from boatrace_crawler.parsers.period import parse_period
 from boatrace_crawler.parsers.shimonoseki import parse_shimonoseki
 from boatrace_crawler.parsers.tide import hourly_tides
+from boatrace_crawler.parsers.toda import parse_toda
 from boatrace_crawler.parsers.tokoname import parse_tokoname
 from boatrace_crawler.parsers.tsu import parse_tsu
 from boatrace_crawler.parsers.wakamatsu import parse_wakamatsu
@@ -174,6 +175,8 @@ def collect_official_page(
                     raise ValueError("取得URLまたは対象日が一致しません")
             else:
                 extension = "txt" if tide else "lzh" if period else "html"
+                if url.endswith(".xml"):
+                    extension = "xml"
                 if url.endswith(".js"):
                     extension = "js"
                 raw = save_raw(root, page, day, fetcher.get(url), extension)
@@ -198,6 +201,22 @@ def collect_official_page(
                     )
                 elif period:
                     save_period(session, parse_period(unpack(body), *period), fid)
+                elif page == "toda_race":
+                    exhibitions, names = parse_toda(body)
+                    save_race(
+                        session,
+                        day,
+                        stadium,
+                        page,
+                        race,
+                        fid,
+                        [],
+                        exhibitions,
+                        racer_names=names,
+                    )
+                    if not exhibitions:
+                        status = "no_event"
+                        print(f"{day} 戸田{race}R 展示未掲載")
                 elif page == "gamagori_race":
                     exhibitions = parse_times(body, day, race)
                     save_race(session, day, stadium, page, race, fid, [], exhibitions)

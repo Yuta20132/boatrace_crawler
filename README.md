@@ -473,3 +473,15 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-equipm
 ```
 
 桐生のURLは現行画面固定です。`--as-of` はモーター告知の使用開始日またはボートの集計終了日と照合します。画面更新後は `--metadata` で保存時のメタデータを指定してください。モーター番号は12月25日掲載予定で、ボートは一斉交換日が未確認です。原文と未公開の取得履歴だけを保存します。非開催で[直前情報](https://www.kiryu-kyotei.com/modules/yosou/?mode=cyokuzen)は未掲載、[前日予想](https://www.kiryu-kyotei.com/modules/pdf/)のコメントはレース全体の寸評のため選手発言から除外します。
+
+## 戸田の独自展示・機材資料（Phase 10）
+
+2026-12-20に[公式画面](https://www.boatrace-toda.jp/index_open_pc.html)と[12月19日1Rの展示XML](https://www.boatrace-toda.jp/xml/kaisai/20261219/race_table_original_01.xml)を照合しました。番組を先に取り込みます。XMLに開催日・R番号・登録番号がないため日付とRはURLで、全艇の氏名と枠は番組と選手マスタで確認します。一周（rnd）、まわり足（cnr）、直線（str）を秒で保存します。ハイフンはNULLです。未掲載でHTTP 404なら取得失敗として再実行対象に残ります。
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 02 --date 2026-12-19 --race 1
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 02 --start-date 2026-12-19 --end-date 2026-12-19
+docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-equipment --stadium 02 --kind motor --as-of 2026-12-14
+```
+
+[モーター](https://www.boatrace-toda.jp/data/motor_ranking.html)と[ボート](https://www.boatrace-toda.jp/data/boat_ranking.html)は節の終了日を指定します。ボートは `--kind boat`。番号別の算出期間のみ確認できるため世代登録は保留です。再処理は `--metadata` でXMLのメタデータを指定し、展示には `--page race` も付けます。記者寸評は選手発言から除外し、機力評価は未確認です。

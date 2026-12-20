@@ -667,7 +667,7 @@ def collect_stadium(
     page: StadiumPage = "all",
     metadata: Path | None = None,
 ) -> None:
-    """浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋・唐津・大村の独自展示、機力評価、コメントを収集または再処理する。"""
+    """戸田・浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋・唐津・大村の独自展示、機力評価、コメントを収集または再処理する。"""
     day = _day(race_date)
     _stadium_jobs(day, day, stadium, race, page, metadata, False, False)
 
@@ -681,7 +681,7 @@ def backfill_stadium(
     page: StadiumPage = "all",
     force: ForceOption = False,
 ) -> None:
-    """登録済みの浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋・唐津・大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
+    """登録済みの戸田・浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋・唐津・大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
     _stadium_jobs(
         _day(start_date), _day(end_date), stadium, race, page, None, True, force
     )
@@ -694,7 +694,7 @@ def inspect_equipment(
     as_of: Annotated[str, typer.Option(help="告知の使用開始日またはランキング集計日")],
     metadata: Annotated[Path | None, typer.Option()] = None,
 ) -> None:
-    """桐生の機材資料を確認し、原文と未公開の取得履歴を保存する。"""
+    """桐生・戸田の機材資料を確認し、原文と未公開の取得履歴を保存する。"""
     day = _day(as_of)
     with _external_engine() as engine, httpx.Client(headers=HEADERS) as client:
         fid, report = inspect_report(
