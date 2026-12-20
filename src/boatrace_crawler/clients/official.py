@@ -161,3 +161,14 @@ def equipment_urls(
         "omura_motor": f"{base}/data/motor.php",
         "omura_boat": f"{base}/data/boat.php",
     }
+
+
+def equipment_report_url(stadium: int, kind: str, day: date) -> tuple[str, str]:
+    if kind not in ("motor", "boat"):
+        raise ValueError("機材は motor または boat を指定してください")
+    if stadium == 1:
+        return (
+            f"kiryu_{kind}_report",
+            f"https://www.kiryu-kyotei.com/modules/datafile/?page=index_{kind}rank",
+        )
+    raise ValueError("機材資料の確認に未対応の場です")

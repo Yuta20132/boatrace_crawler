@@ -35,6 +35,7 @@ from boatrace_crawler.services.collect_raw import collect_raw
 from boatrace_crawler.services.equipment import (
     collect_equipment as collect_equipment_sources,
 )
+from boatrace_crawler.services.equipment import inspect_report
 from boatrace_crawler.services.import_daily import check_day, collect_day, import_day
 from boatrace_crawler.services.official import collect_official_page, unclassified
 from boatrace_crawler.storage.raw_storage import read_raw, write_metadata
@@ -684,6 +685,39 @@ def backfill_stadium(
     _stadium_jobs(
         _day(start_date), _day(end_date), stadium, race, page, None, True, force
     )
+
+
+@app.command()
+def inspect_equipment(
+    stadium: StadiumOption,
+    kind: Annotated[str, typer.Option()],
+    as_of: Annotated[str, typer.Option(help="告知の使用開始日またはランキング集計日")],
+    metadata: Annotated[Path | None, typer.Option()] = None,
+) -> None:
+    """桐生の機材資料を確認し、原文と未公開の取得履歴を保存する。"""
+    day = _day(as_of)
+    with _external_engine() as engine, httpx.Client(headers=HEADERS) as client:
+        fid, report = inspect_report(
+            engine,
+            RawSettings().raw_data_dir,
+            HttpFetcher(client),
+            day,
+            stadium,
+            kind,
+            metadata,
+        )
+    typer.echo(
+        f"{STADIUMS[stadium - 1]} {kind} fetch_id={fid} 番号数={len(report.periods)} 世代未登録"
+    )
+    if report.usage_start:
+        typer.echo(
+            f"使用開始={report.usage_start} ランキング掲載予定={report.ranking_from}"
+        )
+    for number, period in sorted(report.periods.items()):
+        typer.echo(
+            f"{number} 算出期間="
+            + (f"{period[0]}～{period[1]}" if period else "未掲載")
+        )
 
 
 @app.command()

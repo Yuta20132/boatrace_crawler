@@ -462,3 +462,14 @@ Phase 7は専用スキーマ `boatrace_phase7_test` に現行DDLを適用し、2
 ```sh
 DB_NAME=boatrace_phase7_test BOATRACE_TEST_MYSQL=1 uv run pytest tests/test_omura.py tests/test_equipment.py
 ```
+
+## 桐生の機材資料（Phase 10）
+
+2026-12-20確認。[モーターランキング](https://www.kiryu-kyotei.com/modules/datafile/?page=index_motorrank)の入替告知から使用開始日とランキング掲載予定日を読み取ります。[ボートランキング](https://www.kiryu-kyotei.com/modules/datafile/?page=index_boatrank)では番号別の算出期間を表示します。未使用で期間が空の番号も残します。
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-equipment --stadium 01 --kind motor --as-of 2026-12-21
+docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-equipment --stadium 01 --kind boat --as-of 2026-12-02
+```
+
+桐生のURLは現行画面固定です。`--as-of` はモーター告知の使用開始日またはボートの集計終了日と照合します。画面更新後は `--metadata` で保存時のメタデータを指定してください。モーター番号は12月25日掲載予定で、ボートは一斉交換日が未確認です。原文と未公開の取得履歴だけを保存します。非開催で[直前情報](https://www.kiryu-kyotei.com/modules/yosou/?mode=cyokuzen)は未掲載、[前日予想](https://www.kiryu-kyotei.com/modules/pdf/)のコメントはレース全体の寸評のため選手発言から除外します。
