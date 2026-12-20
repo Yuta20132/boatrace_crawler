@@ -33,6 +33,7 @@ GAMAGORI = "https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml"
 HEIWAJIMA = "https://www.heiwajima.gr.jp"
 HEIWAJIMA_MARKS = HEIWAJIMA + "/01motor/motor_assessment.htm"
 STADIUM_PAGES = {
+    5: {"race": "tamagawa_race"},
     4: {"ratings": "heiwajima_ratings"},
     1: {"race": "kiryu_race", "ratings": "kiryu_ratings"},
     3: {"race": "edogawa_race"},
@@ -65,6 +66,8 @@ STADIUM_SOURCES = {
 
 
 def _site_origin(site: str) -> str:
+    if site == "tamagawa":
+        return "https://www.boatrace-tamagawa.com"
     if site == "tsu":
         return "https://www.boatrace-tsu.com"
     if site == "ashiya":
@@ -77,6 +80,8 @@ def _site_origin(site: str) -> str:
 
 
 def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
+    if stadium == 5 and page == "tamagawa_race" and race and 1 <= race <= 12:
+        return f"https://www.boatrace-tamagawa.com/modules/yosou/oriten.php?day={day:%Y%m%d}&race={race}&if=1"
     if stadium == 4 and page == "heiwajima_ratings" and race is None:
         return HEIWAJIMA_MARKS
     if stadium == 1 and page in STADIUM_PAGES[1].values() and race and 1 <= race <= 12:
@@ -144,7 +149,7 @@ def equipment_urls(
             "heiwajima_notice": HEIWAJIMA + "/00news/00news.htm",
             "heiwajima_motor": HEIWAJIMA_MARKS,
         }
-    if stadium in (3, 6, 7, 8, 9, 10, 13, 15, 19, 20, 21, 23) and kind in (
+    if stadium in (3, 5, 6, 7, 8, 9, 10, 13, 15, 19, 20, 21, 23) and kind in (
         "motor",
         "boat",
     ):
@@ -161,6 +166,7 @@ def equipment_urls(
                 f"gamagori_{kind}": f"{GAMAGORI}/contents/01history/01history_{kind}0703.htm"
             }
         site = {
+            5: "tamagawa",
             6: "hamanako",
             8: "tokoname",
             9: "tsu",
@@ -179,7 +185,7 @@ def equipment_urls(
         }
     if stadium != 24 or kind is not None:
         raise ValueError(
-            "江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津は --kind motor または boat を指定してください。大村は両方を一括取得します"
+            "江戸川・多摩川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津は --kind motor または boat を指定してください。大村は両方を一括取得します"
         )
     base = "https://omurakyotei.jp"
     return {

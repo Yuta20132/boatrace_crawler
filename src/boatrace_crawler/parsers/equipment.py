@@ -100,6 +100,7 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
     }[kind]
     prefix = {
         3: "ボートレース江戸川",
+        5: "ボートレース多摩川 Official Site",
         6: "ボートレース浜名湖 Official Site",
         8: "ボートレースとこなめ 公式サイト",
         9: "ボートレース津オフィシャルサイト",
@@ -116,13 +117,14 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         title = "モーター台帳"
     if stadium == 20:
         title = label + "ランキング"
-    if stadium in (8, 9, 10, 19, 23) and kind == "motor":
+    if stadium in (5, 8, 9, 10, 19, 23) and kind == "motor":
         title = "モーターデータ"
     separator = "｜" if stadium == 9 else " - "
     if not doc.title or doc.title.get_text(strip=True) != prefix + separator + title:
         raise ValueError("対象場の機材一覧ではありません")
     dates = re.findall(
-        f"現{label}の使用開始[：:]([0-9]+年[0-9]+月[0-9]+日)", doc.get_text(strip=True)
+        rf"現{label}の使用開始\s*[：:]\s*([0-9]+年[0-9]+月[0-9]+日)",
+        doc.get_text(strip=True),
     )
     if len(dates) != 1 or datetime.strptime(dates[0], "%Y年%m月%d日").date() != start:
         raise ValueError(f"{label}使用開始日と指定日が一致しません")
@@ -167,6 +169,9 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         selector = ".motor-tbl.right table" if kind == "motor" else "table.par-table01"
         tables = doc.select(selector + ":not(.tbl_history)")
     index = 2 if kind == "motor" else 0
+    if stadium == 5:
+        tables = doc.select("table.par-table01.normal")
+        index = 0
     if stadium == 23:
         tables = doc.select("table.com-table01.normal")
         index = 0
@@ -200,8 +205,8 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
             if not cells or cells[0].a:
                 raise ValueError("唐津のボート番号欄が不正です")
             number = int(cells[0].get_text(strip=True))
-        elif stadium in (10, 19, 21) and kind == "boat":
-            # 三国・下関・芦屋は履歴リンクを掲載せず、番号を直接表示する。
+        elif stadium in (5, 10, 19, 21) and kind == "boat":
+            # 多摩川・三国・下関・芦屋は履歴リンクを掲載せず、番号を直接表示する。
             if not cells or "boat_no" not in cells[0].get("class", []) or cells[0].a:
                 raise ValueError("ボート番号欄が不正です")
             number = int(cells[0].get_text(strip=True))
