@@ -449,6 +449,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 | `turn_time_sec` | DECIMAL(6,3) | 任意 | 各場の独自展示表の「まわり足」欄。大村はOM。非提供・未計測ならNULL |
 | `straight_time_sec` | DECIMAL(6,3) | 任意 | 各場の独自展示表の「直線」欄。大村はOM。非提供・未計測ならNULL |
 | `exhibition_rating` | DECIMAL(4,1) | 任意 | OM「展示評価」 |
+| `exhibition_rating_mark` | VARCHAR(8) | 任意 | 江戸川の直前情報の展示評価記号（◎○△×） |
 | `rating_max` | TINYINT UNSIGNED | 任意 | 同画面の凡例の満点。大村の確認画面は7。過去年の値に一律適用しない |
 | `start_type` | CHAR(1) | 任意 | OMのスロー/ダッシュ表示 S・D |
 

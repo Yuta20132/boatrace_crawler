@@ -99,6 +99,7 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         "boat": ("ボート", "ボートデータ"),
     }[kind]
     prefix = {
+        3: "ボートレース江戸川",
         6: "ボートレース浜名湖 Official Site",
         8: "ボートレースとこなめ 公式サイト",
         9: "ボートレース津オフィシャルサイト",
@@ -109,6 +110,8 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         21: "ボートレース芦屋 Official Site",
         23: "ボートレースからつ Official Site",
     }[stadium]
+    if stadium == 3:
+        title = "攻略データ"
     if stadium == 21 and kind == "motor":
         title = "モーター台帳"
     if stadium == 20:
@@ -123,6 +126,38 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
     )
     if len(dates) != 1 or datetime.strptime(dates[0], "%Y年%m月%d日").date() != start:
         raise ValueError(f"{label}使用開始日と指定日が一致しません")
+    if stadium == 3:
+        tables = doc.select(f"table.linetbl.{kind}_data")
+        if len(tables) != 1:
+            raise ValueError("江戸川の機材一覧がありません")
+        rows = tables[0].select(":scope > tr")
+        if not rows or [c.get_text(strip=True) for c in rows[0].select("td.bg_item")][
+            :3
+        ] != [label + "番号", "算出期間", "節数"]:
+            raise ValueError("江戸川の機材見出しが不正です")
+        numbers = set()
+        for row in rows[1:]:
+            cells = row.find_all("td", recursive=False)
+            if len(cells) != 16:
+                raise ValueError("江戸川の機材列数が不正です")
+            value = cells[0].get_text(strip=True)
+            if (
+                not re.fullmatch("[0-9]{3}", value)
+                or not int(value)
+                or int(value) in numbers
+            ):
+                raise ValueError("江戸川の機材番号が不正です")
+            if kind == "motor":
+                link = cells[0].a
+                href = urlsplit(link.get("href", "") if link else "")
+                if href.path != "motor_setsukan.php" or parse_qs(href.query).get(
+                    "m"
+                ) != [value]:
+                    raise ValueError("江戸川の機番が一致しません")
+            numbers.add(int(value))
+        if not numbers:
+            raise ValueError("江戸川の機材一覧が空です")
+        return sorted(numbers)
     # モーターは同じ機材のランキングが左右に並ぶ。左表のみを対象にする。
     tables = doc.select(
         ".motor-tbl.left table" if kind == "motor" else "table.par-table01"

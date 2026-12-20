@@ -485,3 +485,16 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-equipm
 ```
 
 [モーター](https://www.boatrace-toda.jp/data/motor_ranking.html)と[ボート](https://www.boatrace-toda.jp/data/boat_ranking.html)は節の終了日を指定します。ボートは `--kind boat`。番号別の算出期間のみ確認できるため世代登録は保留です。再処理は `--metadata` でXMLのメタデータを指定し、展示には `--page race` も付けます。記者寸評は選手発言から除外し、機力評価は未確認です。
+
+## 江戸川の機力・展示評価・機材交換（Phase 10）
+
+既存DBで江戸川の機力・展示評価を取り込む前に [008_edogawa.sql](schema/migrations/008_edogawa.sql) を一度適用してください。`original_exhibitions.exhibition_rating_mark` は表示記号用で、既存行はNULLです。
+
+2026-12-20に[公式スマホ版の出走表](https://www.boatrace-edogawa.com/sp/index.php?day=20261218&page=yosou-syussou&race=1)と[出走表・直前情報の共通データ](https://www.boatrace-edogawa.com/sp/ajax/ajax_syussou.php?day=20261218&race=1)を確認しました。出足・伸足と展示評価（◎○△×）を1回の取得で保存します。`--page race` と `--page ratings` は同じ取得元です。展示評価は枠で照合し、独自の計測秒数は未確認です。波巧拙と記者予想は機力評価・選手発言から除外します。
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 03 --date 2026-12-18 --race 1
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 03 --start-date 2026-12-18 --end-date 2026-12-18
+```
+
+番組を先に取り込んでください。再処理は `--page race --metadata` に対応するメタデータを指定します。[モーター](https://www.boatrace-edogawa.com/modules/kouryaku/motor_seiseki.php)と[ボート](https://www.boatrace-edogawa.com/modules/kouryaku/boat_seiseki.php)は開発用DBの対象期間外です。専用テストDBで `collect-equipment --stadium 03 --kind motor --start-date 2026-05-11` を実行し、ボートは `--kind boat` に変更します。
