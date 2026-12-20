@@ -22,7 +22,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 | 16 | `payouts` | Open APIのresult.payouts｜賭式ごとの払戻1件 |
 | 17 | `odds_snapshots` | 全国公式オッズ｜1画面の取得1回 |
 | 18 | `trifecta_odds` | 全国公式 odds3t｜1回の取得内の1組番 |
-| 19 | `original_exhibitions` | 各場公式の展示表（大村 OM・浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋・三国）｜枠別の独自計測 |
+| 19 | `original_exhibitions` | 各場公式の展示表（大村 OM・浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋・三国・唐津・桐生・戸田・江戸川）｜枠別の独自計測・展示評価 |
 | 20 | `entry_motor_ratings` | 大村OM・浜名湖の選手成績、モーター評価・履歴、直前予想、常滑の選手成績・モーター履歴、尼崎のモーター評価・履歴、直前予想、下関・若松の選手成績、芦屋の前節評価、蒲郡の番記者の機力診断、津の出走表｜枠別評価 |
 | 21 | `racer_comments` | 蒲郡の前日記事・本日記事、大村CM・OM、浜名湖の選手成績、常滑・津・尼崎・下関・若松・芦屋の選手コメント｜取得ページ内の1発言 |
 | 22 | `pre_inspections` | 全国公式 rankingmotor｜開催節・選手別の前検記録 |
@@ -433,7 +433,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 
 ## 19　`original_exhibitions`
 
-**テーブルコメント**　各場公式の展示表（大村 OM・浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋・三国）｜枠別の独自計測
+**テーブルコメント**　各場公式の展示表（大村 OM・浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋・三国・唐津・桐生・戸田・江戸川）｜枠別の独自計測・展示評価
 
 `PRIMARY KEY (race_id, entry_number, fetch_id)`  
 `FOREIGN KEY (race_id, entry_number) REFERENCES race_entries (race_id, entry_number)`  
@@ -445,7 +445,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 | `entry_number` | TINYINT UNSIGNED | 必須 | Open APIの枠キーB、場公式の艇番。進入順に依存しない |
 | `fetch_id` | BIGINT UNSIGNED | 必須 | この観測の取得時に発行した source_fetches.id |
 | `lap_time_sec` | DECIMAL(6,3) | 任意 | 各場の独自展示表の「一周」欄。大村はOM。非提供・未計測ならNULL |
-| `half_lap_time_sec` | DECIMAL(6,3) | 任意 | 三国などの独自展示「半周ラップ」秒。大村ではNULL |
+| `half_lap_time_sec` | DECIMAL(6,3) | 任意 | 桐生の独自展示「半周」秒。大村ではNULL |
 | `turn_time_sec` | DECIMAL(6,3) | 任意 | 各場の独自展示表の「まわり足」欄。大村はOM。非提供・未計測ならNULL |
 | `straight_time_sec` | DECIMAL(6,3) | 任意 | 各場の独自展示表の「直線」欄。大村はOM。非提供・未計測ならNULL |
 | `exhibition_rating` | DECIMAL(4,1) | 任意 | OM「展示評価」 |

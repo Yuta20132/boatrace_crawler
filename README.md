@@ -463,7 +463,18 @@ Phase 7は専用スキーマ `boatrace_phase7_test` に現行DDLを適用し、2
 DB_NAME=boatrace_phase7_test BOATRACE_TEST_MYSQL=1 uv run pytest tests/test_omura.py tests/test_equipment.py
 ```
 
-## 桐生の機材資料（Phase 10）
+## 桐生の独自展示・モーター素性・機材資料（Phase 10）
+
+2026-12-20に12月1日・2日のスマホ版を確認しました。[直前情報](https://www.kiryu-kyotei.com/sp/ajax/ajax_cyokuzen.php?day=20261202&race=1)は半周・まわり足・直線（秒）を保存します。一周はNULLです。[出走表](https://www.kiryu-kyotei.com/sp/ajax/ajax_syussou.php?day=20261202&race=1)は節ごとのモーター素性（◎○△）を保存します。初おろしの節は素性が未掲載です。日付とRはURL、枠と登録番号は取り込み済み番組と照合し、素性は機番も照合します。記者コメントは選手発言から除外します。
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 01 --date 2026-12-02 --race 1
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 01 --start-date 2026-12-01 --end-date 2026-12-02
+```
+
+再処理は `--page race` または `--page ratings` と `--metadata` を指定します。
+
+### 桐生の機材資料
 
 2026-12-20確認。[モーターランキング](https://www.kiryu-kyotei.com/modules/datafile/?page=index_motorrank)の入替告知から使用開始日とランキング掲載予定日を読み取ります。[ボートランキング](https://www.kiryu-kyotei.com/modules/datafile/?page=index_boatrank)では番号別の算出期間を表示します。未使用で期間が空の番号も残します。
 
@@ -472,7 +483,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-equipm
 docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-equipment --stadium 01 --kind boat --as-of 2026-12-02
 ```
 
-桐生のURLは現行画面固定です。`--as-of` はモーター告知の使用開始日またはボートの集計終了日と照合します。画面更新後は `--metadata` で保存時のメタデータを指定してください。モーター番号は12月25日掲載予定で、ボートは一斉交換日が未確認です。原文と未公開の取得履歴だけを保存します。非開催で[直前情報](https://www.kiryu-kyotei.com/modules/yosou/?mode=cyokuzen)は未掲載、[前日予想](https://www.kiryu-kyotei.com/modules/pdf/)のコメントはレース全体の寸評のため選手発言から除外します。
+機材ランキングのURLは現行画面固定です。`--as-of` はモーター告知の使用開始日またはボートの集計終了日と照合します。画面更新後は `--metadata` で保存時のメタデータを指定してください。モーター番号は12月25日掲載予定で、ボートは一斉交換日が未確認です。原文と未公開の取得履歴だけを保存します。[前日予想](https://www.kiryu-kyotei.com/modules/pdf/)のコメントはレース全体の寸評のため選手発言から除外します。
 
 ## 戸田の独自展示・機材資料（Phase 10）
 

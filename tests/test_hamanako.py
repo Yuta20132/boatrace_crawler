@@ -120,7 +120,7 @@ def test_same_day_and_race_different_stadium(monkeypatch: pytest.MonkeyPatch):
             "INSERT INTO source_fetches VALUES(1,'open_api',1,1),(2,'hamanako_race',2,2),(3,'hamanako_race',3,3),(4,'hamanako_race',4,NULL)",
             "CREATE TABLE entry_programs(race_id,entry_number,racer_number,motor_number,fetch_id)",
             """CREATE TABLE original_exhibitions(race_id INTEGER,entry_number INTEGER,fetch_id INTEGER,
-            lap_time_sec NUMERIC,turn_time_sec NUMERIC,straight_time_sec NUMERIC,start_type TEXT,
+            half_lap_time_sec NUMERIC,lap_time_sec NUMERIC,turn_time_sec NUMERIC,straight_time_sec NUMERIC,start_type TEXT,
             exhibition_rating NUMERIC,rating_max INTEGER)""",
         ]:
             session.execute(text(sql))

@@ -31,6 +31,7 @@ def official_url(day: date, stadium: int, race: int | None, page: str) -> str:
 
 GAMAGORI = "https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml"
 STADIUM_PAGES = {
+    1: {"race": "kiryu_race", "ratings": "kiryu_ratings"},
     3: {"race": "edogawa_race"},
     2: {"race": "toda_race"},
     7: {key: f"gamagori_{key}" for key in ("race", "ratings", "comments")},
@@ -73,6 +74,9 @@ def _site_origin(site: str) -> str:
 
 
 def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
+    if stadium == 1 and page in STADIUM_PAGES[1].values() and race and 1 <= race <= 12:
+        group = "cyokuzen" if page == "kiryu_race" else "syussou"
+        return f"https://www.kiryu-kyotei.com/sp/ajax/ajax_{group}.php?day={day:%Y%m%d}&race={race}"
     if stadium == 3 and page == "edogawa_race" and race and 1 <= race <= 12:
         return f"https://www.boatrace-edogawa.com/sp/ajax/ajax_syussou.php?day={day:%Y%m%d}&race={race}"
     if stadium == 2 and page == "toda_race" and race and 1 <= race <= 12:
