@@ -30,7 +30,10 @@ def official_url(day: date, stadium: int, race: int | None, page: str) -> str:
 
 
 GAMAGORI = "https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml"
+HEIWAJIMA = "https://www.heiwajima.gr.jp"
+HEIWAJIMA_MARKS = HEIWAJIMA + "/01motor/motor_assessment.htm"
 STADIUM_PAGES = {
+    4: {"ratings": "heiwajima_ratings"},
     1: {"race": "kiryu_race", "ratings": "kiryu_ratings"},
     3: {"race": "edogawa_race"},
     2: {"race": "toda_race"},
@@ -74,6 +77,8 @@ def _site_origin(site: str) -> str:
 
 
 def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
+    if stadium == 4 and page == "heiwajima_ratings" and race is None:
+        return HEIWAJIMA_MARKS
     if stadium == 1 and page in STADIUM_PAGES[1].values() and race and 1 <= race <= 12:
         group = "cyokuzen" if page == "kiryu_race" else "syussou"
         return f"https://www.kiryu-kyotei.com/sp/ajax/ajax_{group}.php?day={day:%Y%m%d}&race={race}"
@@ -132,6 +137,13 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
 def equipment_urls(
     start: date, stadium: int = 24, kind: str | None = None
 ) -> dict[str, str]:
+    if stadium == 4:
+        if kind != "motor":
+            raise ValueError("平和島は --kind motor のみ対応しています")
+        return {
+            "heiwajima_notice": HEIWAJIMA + "/00news/00news.htm",
+            "heiwajima_motor": HEIWAJIMA_MARKS,
+        }
     if stadium in (3, 6, 7, 8, 9, 10, 13, 15, 19, 20, 21, 23) and kind in (
         "motor",
         "boat",

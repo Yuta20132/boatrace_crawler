@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from boatrace_crawler.parsers.exhibition import Exhibition
 from boatrace_crawler.parsers.gamagori import MotorMarks
+from boatrace_crawler.parsers.heiwajima import Assessment
 from boatrace_crawler.parsers.omura import Comment, Rating
 from boatrace_crawler.parsers.stadium import BeforeRating
 from boatrace_crawler.repositories.daily import _latest
@@ -184,3 +185,37 @@ def save_comments(
             for i, c in enumerate(comments)
         ],
     )
+
+
+def save_heiwajima_marks(
+    session: Session, day: date, fid: int, report: Assessment
+) -> bool:
+    # 当節の前検日に更新される現行表。対象日と更新日の差を番組の節日数と照合する。
+    rows = session.execute(
+        text("""SELECT r.id,p.day_number FROM races r JOIN race_programs p ON p.race_id=r.id
+    JOIN source_fetches f ON p.fetch_id=f.id WHERE r.stadium_number=4 AND r.race_date=:day
+    AND f.available_at_utc IS NOT NULL ORDER BY f.fetched_at_utc DESC,f.id DESC"""),
+        dict(day=day),
+    )
+    races = {}
+    for rid, n in rows:
+        races.setdefault(rid, n)
+    if (
+        not races
+        or (day - report.updated).days <= 0
+        or set(races.values()) != {(day - report.updated).days}
+    ):
+        raise ValueError("平和島の番組とモーター評価の対象節が一致しません")
+    found = False
+    for rid in races:
+        ratings = []
+        for lane, pair in _programs(session, rid).items():
+            if pair not in report.marks:
+                raise ValueError("平和島の選手登録番号と機番の組が一致しません")
+            marks = report.marks[pair]
+            if any(marks):
+                ratings.append(Rating(lane, *pair, *marks))
+        if ratings:
+            _save_changes(session, rid, "heiwajima_ratings", fid, ratings, [])
+            found = True
+    return found

@@ -509,3 +509,14 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadi
 ```
 
 番組を先に取り込んでください。再処理は `--page race --metadata` に対応するメタデータを指定します。[モーター](https://www.boatrace-edogawa.com/modules/kouryaku/motor_seiseki.php)と[ボート](https://www.boatrace-edogawa.com/modules/kouryaku/boat_seiseki.php)は開発用DBの対象期間外です。専用テストDBで `collect-equipment --stadium 03 --kind motor --start-date 2026-05-11` を実行し、ボートは `--kind boat` に変更します。
+
+## 平和島の機力評価・モーター交換（Phase 10）
+
+2026-12-20に[おかぺんモーター評価](https://www.heiwajima.gr.jp/01motor/motor_assessment.htm)の11月16日更新分を確認しました。番組を先に取り込み、Rを指定せず実行します。対象日の登録済み全Rへ、評価・出足・伸びを記号のまま保存します。更新日が対象節の前検日と一致し、選手登録番号と機番の組が一致する必要があります。記者の短評は選手発言から除外します。非開催で独自展示は未確認です。
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 04 --date 2026-11-22 --page ratings
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 04 --kind motor --start-date 2026-06-18
+```
+
+[新モーターの告知](https://www.heiwajima.gr.jp/00news/00news.htm)と評価表の集計開始日を照合し、当節掲載の44基を確認しました。ボートは交換日未確認です。URLは現行節固定なので、画面更新後は同じコマンドに `--metadata` を付けて当時の原文を指定します。機材の場合は告知、評価表の順で2件指定します。

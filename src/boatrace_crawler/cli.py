@@ -13,7 +13,12 @@ from sqlalchemy import Engine, inspect, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from boatrace_crawler.clients.base import HttpFetcher
-from boatrace_crawler.clients.official import MEETING_PAGES, RACE_PAGES, STADIUM_PAGES
+from boatrace_crawler.clients.official import (
+    MEETING_PAGES,
+    RACE_PAGES,
+    STADIUM_PAGES,
+    equipment_urls,
+)
 from boatrace_crawler.clients.open_api import today_jst
 from boatrace_crawler.clients.tide import TideKind
 from boatrace_crawler.config import DatabaseSettings, RawSettings
@@ -585,7 +590,9 @@ def _stadium_jobs(
     if stadium == 20 and page == "comments":
         page = "ratings"
     pages = STADIUM_PAGES.get(stadium)
-    daily_pages = {7: ("ratings", "comments"), 24: ("comments",)}.get(stadium, ())
+    daily_pages = {4: ("ratings",), 7: ("ratings", "comments"), 24: ("comments",)}.get(
+        stadium, ()
+    )
     daily_page = page in daily_pages
     if (
         not pages
@@ -669,7 +676,7 @@ def collect_stadium(
     page: StadiumPage = "all",
     metadata: Path | None = None,
 ) -> None:
-    """桐生・戸田・江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋・唐津・大村の独自展示、機力評価、コメントを収集または再処理する。"""
+    """桐生・戸田・江戸川・平和島・浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋・唐津・大村の独自展示、機力評価、コメントを収集または再処理する。"""
     day = _day(race_date)
     _stadium_jobs(day, day, stadium, race, page, metadata, False, False)
 
@@ -683,7 +690,7 @@ def backfill_stadium(
     page: StadiumPage = "all",
     force: ForceOption = False,
 ) -> None:
-    """登録済みの桐生・戸田・江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋・唐津・大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
+    """登録済みの桐生・戸田・江戸川・平和島・浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋・唐津・大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
     _stadium_jobs(
         _day(start_date), _day(end_date), stadium, race, page, None, True, force
     )
@@ -729,29 +736,21 @@ def collect_equipment(
     metadata: Annotated[
         list[Path] | None,
         typer.Option(
-            help="江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津は1件、大村は展望・モーター・ボートの順に3件"
+            help="平和島は告知・機番の順に2件、大村は展望・モーター・ボートの順に3件、他場は機材別に1件"
         ),
     ] = None,
     kind: Annotated[
         str | None,
-        typer.Option(
-            help="江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津のみ motor / boat"
-        ),
+        typer.Option(help="motor / boat（平和島はmotorのみ、大村は指定なし）"),
     ] = None,
 ) -> None:
-    """江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津・大村の公式資料から機材の使用世代を登録する。"""
-    if not (
-        (
-            stadium in (3, 6, 7, 8, 9, 10, 13, 15, 19, 20, 21, 23)
-            and kind in ("motor", "boat")
-        )
-        or (stadium == 24 and kind is None)
-    ):
-        raise typer.BadParameter(
-            "江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津は --kind motor または boat を指定、大村は種類指定なしです"
-        )
+    """場公式の資料から機材の使用世代を登録する。"""
     name = STADIUMS[stadium - 1]
     day = _day(start_date)
+    try:
+        equipment_urls(day, stadium, kind)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
     engine = make_engine(DatabaseSettings())
     try:
         with httpx.Client(headers=HEADERS) as client:
