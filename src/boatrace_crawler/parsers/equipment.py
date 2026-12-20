@@ -109,6 +109,7 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         10: "ボートレース三国 Official Site",
         11: "ボートレースびわこ Official Site",
         13: "ボートレース尼崎 Official Site",
+        14: "ボートレース鳴門 Official Site",
         19: "ボートレース下関 Official Site",
         20: "ボートレース若松 公式サイト",
         21: "ボートレース芦屋 Official Site",
@@ -120,16 +121,21 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         title = "モーター台帳"
     if stadium == 20:
         title = label + "ランキング"
-    if stadium in (5, 8, 9, 10, 19, 23) and kind == "motor":
+    if stadium in (5, 8, 9, 10, 14, 19, 23) and kind == "motor":
         title = "モーターデータ"
     separator = "｜" if stadium == 9 else " - "
     if not doc.title or doc.title.get_text(strip=True) != prefix + separator + title:
         raise ValueError("対象場の機材一覧ではありません")
+    pattern, fmt = (
+        (r"(\d{4}/\d{1,2}/\d{1,2})", "%Y/%m/%d")
+        if stadium == 14
+        else (r"([0-9]+年[0-9]+月[0-9]+日)", "%Y年%m月%d日")
+    )
     dates = re.findall(
-        rf"現{label}の使用開始\s*[：:]\s*([0-9]+年[0-9]+月[0-9]+日)",
+        rf"現{label}の使用開始\s*[：:]\s*" + pattern,
         doc.get_text(strip=True),
     )
-    if len(dates) != 1 or datetime.strptime(dates[0], "%Y年%m月%d日").date() != start:
+    if len(dates) != 1 or datetime.strptime(dates[0], fmt).date() != start:
         raise ValueError(f"{label}使用開始日と指定日が一致しません")
     if stadium == 3:
         tables = doc.select(f"table.linetbl.{kind}_data")
@@ -172,7 +178,7 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         selector = ".motor-tbl.right table" if kind == "motor" else "table.par-table01"
         tables = doc.select(selector + ":not(.tbl_history)")
     index = 2 if kind == "motor" else 0
-    if stadium == 5:
+    if stadium in (5, 14):
         tables = doc.select("table.par-table01.normal")
         index = 0
     if stadium == 11:
@@ -214,8 +220,8 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
             if not cells or cells[0].a:
                 raise ValueError("ボート番号欄が不正です")
             number = int(cells[0].get_text(strip=True))
-        elif stadium in (5, 10, 19, 21) and kind == "boat":
-            # 多摩川・三国・下関・芦屋は履歴リンクを掲載せず、番号を直接表示する。
+        elif stadium in (5, 10, 14, 19, 21) and kind == "boat":
+            # 多摩川・三国・鳴門・下関・芦屋は履歴リンクを掲載せず、番号を直接表示する。
             if not cells or "boat_no" not in cells[0].get("class", []) or cells[0].a:
                 raise ValueError("ボート番号欄が不正です")
             number = int(cells[0].get_text(strip=True))

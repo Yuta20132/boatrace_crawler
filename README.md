@@ -553,3 +553,14 @@ python -m boatrace_crawler.cli backfill-stadium --stadium 12 --start-date 2026-1
 python -m boatrace_crawler.cli collect-equipment --stadium 12 --kind motor --start-date 2026-03-23
 python -m boatrace_crawler.cli collect-equipment --stadium 12 --kind boat --start-date 2026-03-23
 ```
+
+## 鳴門の独自展示・機力評価・選手コメント・機材交換（Phase 10）
+
+[出走表](https://www.n14.jp/modules/yosou/group-syussou.php?day=20261219&race=1&if=1)の出足・伸足と選手コメントは同じ原文から保存します。単独指定は `--page ratings` または `--page comments` です。独自展示の一周・まわり足・直線（race）と直前情報の英字の展示評価（before）は別の取得元として扱います。先に番組を取り込みます。4月開始の機材の確認には専用テストDBを使用します。
+
+```sh
+python -m boatrace_crawler.cli collect-stadium --stadium 14 --date 2026-12-19 --race 1
+python -m boatrace_crawler.cli backfill-stadium --stadium 14 --start-date 2026-12-19 --end-date 2026-12-19
+python -m boatrace_crawler.cli collect-equipment --stadium 14 --kind motor --start-date 2026-04-11
+python -m boatrace_crawler.cli collect-equipment --stadium 14 --kind boat --start-date 2026-04-11
+```
