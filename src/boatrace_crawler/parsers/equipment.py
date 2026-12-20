@@ -100,6 +100,7 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         6: "ボートレース浜名湖 Official Site",
         8: "ボートレースとこなめ 公式サイト",
         9: "ボートレース津オフィシャルサイト",
+        10: "ボートレース三国 Official Site",
         13: "ボートレース尼崎 Official Site",
         19: "ボートレース下関 Official Site",
         20: "ボートレース若松 公式サイト",
@@ -109,7 +110,7 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         title = "モーター台帳"
     if stadium == 20:
         title = label + "ランキング"
-    if stadium in (8, 9, 19) and kind == "motor":
+    if stadium in (8, 9, 10, 19) and kind == "motor":
         title = "モーターデータ"
     separator = "｜" if stadium == 9 else " - "
     if not doc.title or doc.title.get_text(strip=True) != prefix + separator + title:
@@ -154,8 +155,8 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
                     raise ValueError("津の機材履歴と番号が一致しません")
             else:
                 number = int(modal.get_text(strip=True))
-        elif stadium in (19, 21) and kind == "boat":
-            # 下関・芦屋は履歴リンクを掲載せず、番号を直接表示する。
+        elif stadium in (10, 19, 21) and kind == "boat":
+            # 三国・下関・芦屋は履歴リンクを掲載せず、番号を直接表示する。
             if not cells or "boat_no" not in cells[0].get("class", []) or cells[0].a:
                 raise ValueError("ボート番号欄が不正です")
             number = int(cells[0].get_text(strip=True))

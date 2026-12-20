@@ -45,6 +45,7 @@ STADIUM_PAGES = {
         "comments": "tokoname_comments",
     },
     9: {key: f"tsu_{key}" for key in ("race", "ratings", "comments")},
+    10: {"race": "mikuni_race", "comments": "mikuni_comments"},
     13: {key: f"amagasaki_{key}" for key in ("race", "comments", "ratings", "before")},
     19: {key: f"shimonoseki_{key}" for key in ("race", "ratings", "comments")},
     20: {"race": "wakamatsu_race", "ratings": "wakamatsu_ratings"},
@@ -76,7 +77,7 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
             kind = "motor" if page == "gamagori_ratings" else "comment"
             return f"{GAMAGORI}/js/{kind}{day:%Y%m%d}07.js"
     if (
-        stadium in (6, 8, 9, 13, 19, 20, 21)
+        stadium in (6, 8, 9, 10, 13, 19, 20, 21)
         and page in STADIUM_PAGES[stadium].values()
         and race
         and 1 <= race <= 12
@@ -113,7 +114,7 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
 def equipment_urls(
     start: date, stadium: int = 24, kind: str | None = None
 ) -> dict[str, str]:
-    if stadium in (6, 7, 8, 9, 13, 19, 20, 21) and kind in ("motor", "boat"):
+    if stadium in (6, 7, 8, 9, 10, 13, 19, 20, 21) and kind in ("motor", "boat"):
         if stadium == 7:
             return {
                 f"gamagori_{kind}": f"{GAMAGORI}/contents/01history/01history_{kind}0703.htm"
@@ -122,6 +123,7 @@ def equipment_urls(
             6: "hamanako",
             8: "tokoname",
             9: "tsu",
+            10: "mikuni",
             13: "amagasaki",
             19: "shimonoseki",
             20: "wakamatsu",
@@ -135,7 +137,7 @@ def equipment_urls(
         }
     if stadium != 24 or kind is not None:
         raise ValueError(
-            "浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋は --kind motor または boat を指定してください。大村は両方を一括取得します"
+            "浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋は --kind motor または boat を指定してください。大村は両方を一括取得します"
         )
     base = "https://omurakyotei.jp"
     return {
