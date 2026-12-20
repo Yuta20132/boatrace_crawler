@@ -20,6 +20,7 @@ from boatrace_crawler.parsers.amagasaki import parse_amagasaki
 from boatrace_crawler.parsers.ashiya import parse_ashiya
 from boatrace_crawler.parsers.biwako import parse_biwako
 from boatrace_crawler.parsers.edogawa import parse_edogawa
+from boatrace_crawler.parsers.fukuoka import parse_fukuoka
 from boatrace_crawler.parsers.gamagori import (
     parse_daily_comments,
     parse_motor_marks,
@@ -43,6 +44,7 @@ from boatrace_crawler.parsers.tamagawa import parse_tamagawa
 from boatrace_crawler.parsers.tide import hourly_tides
 from boatrace_crawler.parsers.toda import parse_toda
 from boatrace_crawler.parsers.tokoname import parse_tokoname
+from boatrace_crawler.parsers.tokuyama import parse_tokuyama
 from boatrace_crawler.parsers.tsu import parse_tsu
 from boatrace_crawler.parsers.wakamatsu import parse_wakamatsu
 from boatrace_crawler.repositories.attempts import finish, start
@@ -151,6 +153,8 @@ def collect_official_page(
                         "amagasaki_comments",
                         "shimonoseki_comments",
                         "miyajima_race",
+                        "tokuyama_ratings",
+                        "fukuoka_ratings",
                         "naruto_ratings",
                         "wakamatsu_ratings",
                         "ashiya_comments",
@@ -289,6 +293,8 @@ def collect_official_page(
                         "suminoe_",
                         "naruto_",
                         "miyajima_",
+                        "tokuyama_",
+                        "fukuoka_",
                         "tokoname_",
                         "tsu_",
                         "mikuni_",
@@ -304,6 +310,8 @@ def collect_official_page(
                         12: parse_suminoe,
                         14: parse_naruto,
                         17: parse_miyajima,
+                        18: parse_tokuyama,
+                        22: parse_fukuoka,
                         8: parse_tokoname,
                         9: parse_tsu,
                         10: parse_mikuni,
