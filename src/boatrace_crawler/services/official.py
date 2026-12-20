@@ -18,6 +18,11 @@ from boatrace_crawler.clients.official import (
 from boatrace_crawler.clients.tide import DATUM, TideKind, tide_url
 from boatrace_crawler.parsers.amagasaki import parse_amagasaki
 from boatrace_crawler.parsers.ashiya import parse_ashiya
+from boatrace_crawler.parsers.gamagori import (
+    parse_daily_comments,
+    parse_motor_marks,
+    parse_times,
+)
 from boatrace_crawler.parsers.hamanako import parse_exhibitions, parse_ratings
 from boatrace_crawler.parsers.official import parse_official
 from boatrace_crawler.parsers.omura import parse_comments, parse_race
@@ -31,7 +36,11 @@ from boatrace_crawler.repositories.attempts import finish, start
 from boatrace_crawler.repositories.daily import STADIUMS
 from boatrace_crawler.repositories.external import save_tides
 from boatrace_crawler.repositories.official import save_official, save_period
-from boatrace_crawler.repositories.stadium import save_comments, save_race
+from boatrace_crawler.repositories.stadium import (
+    save_comments,
+    save_gamagori_marks,
+    save_race,
+)
 from boatrace_crawler.services.import_daily import check_day
 from boatrace_crawler.services.locking import job_lock
 from boatrace_crawler.services.publication import publish_fetch, register_fetch
@@ -122,6 +131,8 @@ def collect_official_page(
                         "shimonoseki_comments",
                         "wakamatsu_ratings",
                         "ashiya_comments",
+                        "gamagori_comments",
+                        "gamagori_ratings",
                     )
                     else None
                 )
@@ -156,13 +167,10 @@ def collect_official_page(
                 if raw.source_url != url or Path(raw.raw_path).parts[1] != str(day):
                     raise ValueError("取得URLまたは対象日が一致しません")
             else:
-                raw = save_raw(
-                    root,
-                    page,
-                    day,
-                    fetcher.get(url),
-                    "txt" if tide else "lzh" if period else "html",
-                )
+                extension = "txt" if tide else "lzh" if period else "html"
+                if url.endswith(".js"):
+                    extension = "js"
+                raw = save_raw(root, page, day, fetcher.get(url), extension)
                 http = 200
                 write_metadata(root, raw)
             fid = register_fetch(sessions, raw)
@@ -184,6 +192,21 @@ def collect_official_page(
                     )
                 elif period:
                     save_period(session, parse_period(unpack(body), *period), fid)
+                elif page == "gamagori_race":
+                    exhibitions = parse_times(body, day, race)
+                    save_race(session, day, stadium, page, race, fid, [], exhibitions)
+                    if not exhibitions:
+                        status = "no_event"
+                elif page == "gamagori_ratings":
+                    if not save_gamagori_marks(
+                        session, day, fid, parse_motor_marks(body)
+                    ):
+                        status = "no_event"
+                elif page == "gamagori_comments":
+                    comments = parse_daily_comments(body)
+                    save_comments(session, day, fid, comments, stadium=stadium)
+                    if not comments:
+                        status = "no_event"
                 elif page.startswith(
                     ("tokoname_", "amagasaki_", "shimonoseki_", "wakamatsu_", "ashiya_")
                 ):

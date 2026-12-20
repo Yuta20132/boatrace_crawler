@@ -22,9 +22,9 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 | 16 | `payouts` | Open APIのresult.payouts｜賭式ごとの払戻1件 |
 | 17 | `odds_snapshots` | 全国公式オッズ｜1画面の取得1回 |
 | 18 | `trifecta_odds` | 全国公式 odds3t｜1回の取得内の1組番 |
-| 19 | `original_exhibitions` | 各場公式の展示表（大村 OM・浜名湖・常滑・尼崎・下関・若松・芦屋・三国）｜枠別の独自計測 |
-| 20 | `entry_motor_ratings` | 大村OM・浜名湖の選手成績、モーター評価・履歴、直前予想、常滑の選手成績・モーター履歴、尼崎のモーター評価・履歴、直前予想、下関・若松の選手成績、芦屋の前節評価｜枠別評価 |
-| 21 | `racer_comments` | 大村CM・OM、浜名湖の選手成績、常滑・尼崎・下関・若松・芦屋の選手コメント｜取得ページ内の1発言 |
+| 19 | `original_exhibitions` | 各場公式の展示表（大村 OM・浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋・三国）｜枠別の独自計測 |
+| 20 | `entry_motor_ratings` | 大村OM・浜名湖の選手成績、モーター評価・履歴、直前予想、常滑の選手成績・モーター履歴、尼崎のモーター評価・履歴、直前予想、下関・若松の選手成績、芦屋の前節評価、蒲郡の番記者の機力診断｜枠別評価 |
+| 21 | `racer_comments` | 蒲郡の前日記事・本日記事、大村CM・OM、浜名湖の選手成績、常滑・尼崎・下関・若松・芦屋の選手コメント｜取得ページ内の1発言 |
 | 22 | `pre_inspections` | 全国公式 rankingmotor｜開催節・選手別の前検記録 |
 | 23 | `tide_observations` | 気象庁の潮位表・潮位観測資料｜場に割り当てた地点・対象時刻・資料版 |
 | 24 | `meeting_standings` | 全国公式 pointrank｜開催節・選手ごとの得点率の各版 |
@@ -160,7 +160,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 | `usage_start_date` | DATE | 必須 | 場公式の使用開始日または新機材使用開始節の初日。確認できた世代のみ作成 |
 | `usage_end_date` | DATE | 任意 | 公式の最終使用日を含む。連続切替が確認できれば次世代開始日の前日 |
 | `fetch_id` | BIGINT UNSIGNED | 必須 | 原資料を取得した source_fetches.id |
-| `notice_fetch_id` | BIGINT UNSIGNED | 任意 | 大村の展望または浜名湖・常滑・尼崎・下関・若松・芦屋の機材一覧で使用開始を確認した source_fetches.id。旧行はNULL |
+| `notice_fetch_id` | BIGINT UNSIGNED | 任意 | 大村の展望または浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋の機材一覧で使用開始を確認した source_fetches.id。旧行はNULL |
 | `end_fetch_id` | BIGINT UNSIGNED | 任意 | 終了日を裏付ける交換告知の source_fetches.id |
 
 ## 06　`boats`
@@ -183,7 +183,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 | `usage_start_date` | DATE | 必須 | 場公式の使用開始日または新機材使用開始節の初日。確認できた世代のみ作成 |
 | `usage_end_date` | DATE | 任意 | 公式の最終使用日を含む。連続切替が確認できれば次世代開始日の前日 |
 | `fetch_id` | BIGINT UNSIGNED | 必須 | 原資料を取得した source_fetches.id |
-| `notice_fetch_id` | BIGINT UNSIGNED | 任意 | 大村の展望または浜名湖・常滑・尼崎・下関・若松・芦屋の機材一覧で使用開始を確認した source_fetches.id。旧行はNULL |
+| `notice_fetch_id` | BIGINT UNSIGNED | 任意 | 大村の展望または浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋の機材一覧で使用開始を確認した source_fetches.id。旧行はNULL |
 | `end_fetch_id` | BIGINT UNSIGNED | 任意 | 終了日を裏付ける交換告知の source_fetches.id |
 
 ## 07　`races`
@@ -433,7 +433,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 
 ## 19　`original_exhibitions`
 
-**テーブルコメント**　各場公式の展示表（大村 OM・浜名湖・常滑・尼崎・下関・若松・芦屋・三国）｜枠別の独自計測
+**テーブルコメント**　各場公式の展示表（大村 OM・浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋・三国）｜枠別の独自計測
 
 `PRIMARY KEY (race_id, entry_number, fetch_id)`  
 `FOREIGN KEY (race_id, entry_number) REFERENCES race_entries (race_id, entry_number)`  
@@ -454,7 +454,7 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 
 ## 20　`entry_motor_ratings`
 
-**テーブルコメント**　大村OM・浜名湖の選手成績、モーター評価・履歴、直前予想、常滑の選手成績・モーター履歴、尼崎のモーター評価・履歴、直前予想、下関・若松の選手成績、芦屋の前節評価｜枠別評価
+**テーブルコメント**　大村OM・浜名湖の選手成績、モーター評価・履歴、直前予想、常滑の選手成績・モーター履歴、尼崎のモーター評価・履歴、直前予想、下関・若松の選手成績、芦屋の前節評価、蒲郡の番記者の機力診断｜枠別評価
 
 `PRIMARY KEY (race_id, entry_number, fetch_id)`  
 `FOREIGN KEY (race_id, entry_number) REFERENCES race_entries (race_id, entry_number)`  
@@ -465,16 +465,16 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 | `race_id` | BIGINT UNSIGNED | 必須 | ページまたはAPIの開催日・場・R番号で races.id を解決 |
 | `entry_number` | TINYINT UNSIGNED | 必須 | Open APIの枠キーB、場公式の艇番。進入順に依存しない |
 | `fetch_id` | BIGINT UNSIGNED | 必須 | この観測の取得時に発行した source_fetches.id |
-| `motor_rating` | VARCHAR(32) | 任意 | 芦屋のモーター履歴の前節評価、常滑のモーター履歴の評価、浜名湖・尼崎のモーター評価・履歴の評価、直前気配のモーター評価、OMのM評価。画像なら凡例で意味を確認して対応する表示記号を保存 |
-| `acceleration_rating` | VARCHAR(32) | 任意 | 浜名湖・常滑・下関・若松の選手成績・OMの出足。画像なら凡例で意味を確認して対応する表示記号を保存 |
-| `straight_rating` | VARCHAR(32) | 任意 | 浜名湖・常滑・下関・若松の選手成績・OMの伸足。画像なら凡例で意味を確認して対応する表示記号を保存 |
-| `turn_rating` | VARCHAR(32) | 任意 | 浜名湖・常滑・下関・若松の選手成績の回足、浜名湖・尼崎の直前気配の回り足、OMの回足。画像なら凡例で意味を確認して対応する表示記号を保存 |
+| `motor_rating` | VARCHAR(32) | 任意 | 蒲郡のモーターパワー（前節までの10段階・新）、芦屋のモーター履歴の前節評価、常滑のモーター履歴の評価、浜名湖・尼崎のモーター評価・履歴の評価、直前気配のモーター評価、OMのM評価。画像なら凡例で意味を確認して対応する表示記号を保存 |
+| `acceleration_rating` | VARCHAR(32) | 任意 | 蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績・OMの出足。画像なら凡例で意味を確認して対応する表示記号を保存 |
+| `straight_rating` | VARCHAR(32) | 任意 | 蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績・OMの伸足。画像なら凡例で意味を確認して対応する表示記号を保存 |
+| `turn_rating` | VARCHAR(32) | 任意 | 蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績の回足、浜名湖・尼崎の直前気配の回り足、OMの回足。画像なら凡例で意味を確認して対応する表示記号を保存 |
 | `approach_rating` | VARCHAR(32) | 任意 | 浜名湖・尼崎公式 直前予想の直前気配「行き足」の表示記号 |
 | `pit_exit_rating` | VARCHAR(32) | 任意 | 浜名湖・尼崎公式 直前予想の直前気配「ピット離れ」の表示記号 |
 
 ## 21　`racer_comments`
 
-**テーブルコメント**　大村CM・OM、浜名湖の選手成績、常滑・尼崎・下関・若松・芦屋の選手コメント｜取得ページ内の1発言
+**テーブルコメント**　蒲郡の前日記事・本日記事、大村CM・OM、浜名湖の選手成績、常滑・尼崎・下関・若松・芦屋の選手コメント｜取得ページ内の1発言
 
 `PRIMARY KEY (fetch_id, item_index)`  
 `INDEX (stadium_number, page_date, racer_number)`
@@ -490,14 +490,14 @@ MySQL 8.0.16 以降・InnoDB・utf8mb4。[現行DDL](../schema/boatrace.sql) は
 |---|---|---|---|
 | `fetch_id` | BIGINT UNSIGNED | 必須 | この観測の取得時に発行した source_fetches.id |
 | `item_index` | SMALLINT UNSIGNED | 必須 | 取得本文中の発言順にPythonで採番（0始まり） |
-| `page_date` | DATE | NULL可 | 浜名湖・常滑・尼崎・下関・若松の選択日data-day、芦屋の選択タブのリンクdayまたは大村CMのリンクdayで照合した対象開催日（JST）。発言日時とは別。旧行はNULL |
-| `stadium_number` | TINYINT UNSIGNED | 必須 | 取得先設定（浜名湖=6、常滑=8、尼崎=13、下関=19、若松=20、芦屋=21、大村=24） |
-| `racer_number` | SMALLINT UNSIGNED | 必須 | 大村CMの選手リンク、OM・浜名湖・常滑・尼崎・下関・若松・芦屋の出走表で番組と照合した登録番号 |
+| `page_date` | DATE | NULL可 | 浜名湖・常滑・尼崎・下関・若松の選択日data-day、蒲郡の日別JSのURL、芦屋の選択タブのリンクdayまたは大村CMのリンクdayで照合した対象開催日（JST）。発言日時とは別。旧行はNULL |
+| `stadium_number` | TINYINT UNSIGNED | 必須 | 取得先設定（浜名湖=6、蒲郡=7、常滑=8、尼崎=13、下関=19、若松=20、芦屋=21、大村=24） |
+| `racer_number` | SMALLINT UNSIGNED | 必須 | 蒲郡の日別JSの登録番号、大村CMの選手リンク、OM・浜名湖・常滑・尼崎・下関・若松・芦屋の出走表で番組と照合した登録番号 |
 | `race_id` | BIGINT UNSIGNED | 任意 | 発言の対象レースがページで特定できる場合のraces.id |
 | `published_at_utc` | DATETIME(6) | 任意 | CMの掲載日＋表示時刻。日付・時刻を確定できた場合のみUTC化 |
 | `comment_type` | VARCHAR(16) | 必須 | 発言に付く前検・直前・レース後などのラベルを正規化。判別不能はunknown |
-| `body` | TEXT | 必須 | 大村CM・OM、浜名湖の選手成績「前日」、常滑・尼崎・下関・若松・芦屋の選手コメント欄の本文 |
-| `meeting_id` | BIGINT UNSIGNED | 任意 | 大村・浜名湖・常滑・尼崎・下関・若松・芦屋の開催節を公式日程と照合した meetings.id |
+| `body` | TEXT | 必須 | 蒲郡の前日記事・本日記事、大村CM・OM、浜名湖の選手成績「前日」、常滑・尼崎・下関・若松・芦屋の選手コメント欄の本文 |
+| `meeting_id` | BIGINT UNSIGNED | 任意 | 大村・浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋の開催節を公式日程と照合した meetings.id |
 
 ## 22　`pre_inspections`
 

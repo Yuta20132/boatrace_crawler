@@ -201,6 +201,30 @@ docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boa
 
 他場の計画は[場別ブランチ一覧](document/stadium_branches.md)を参照してください。
 
+## 蒲郡の独自展示・機力評価・コメント・機材交換（Phase 10）
+
+2026-12-20に蒲郡公式の12月17日・19日分と展示前の20日分を確認しました。先に対象日の番組を取り込んでください。
+
+| `--page` | 取得単位と保存内容 |
+|---|---|
+| `race` | [オリジナル展示](https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/time/time202612190701.htm)の一周・まわり足・直線（秒）。枠番と登録番号で番組を照合します。 |
+| `ratings` | [番記者の機力診断](https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/motor/motor202612190701.htm)の[日別データ](https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/js/motor2026121907.js)を機番で全登録Rに対応付けます。モーターパワーは[前節までの実績で10段階](https://www.gamagori-kyotei.com/00help/00help.htm)。「新」や出足・伸び・回り足の記号も表示どおりに保存します。 |
+| `comments` | [日別の前日記事・本日記事](https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/js/comment2026121907.js)を登録番号別に `previous_day`・`same_day` として保存します。対象Rと発言時刻はNULL。随時更新のNEW記事は対象外です。 |
+
+`--page all --race 1` でも日別データは全日分です。日別の2画面を個別に取得・再処理するときは `--race` を省略します。再処理には `--metadata` で各 `.js.meta.json` を指定します。
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 07 --date 2026-12-19 --race 1
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 07 --start-date 2026-12-19 --end-date 2026-12-19
+```
+
+[公式出走表](https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/pdf_A3/pdf_A32026121007.pdf)で使用開始日を確認した2026-08-11の世代に限り、[モーター](https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/contents/01history/01history_motor0703.htm)・[ボート](https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/contents/01history/01history_boat0703.htm)の履歴で集計開始日と番号を照合します。開発用 `boatrace` の期間外なので専用DBで実行します。
+
+```sh
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 07 --kind motor --start-date 2026-08-11
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 07 --kind boat --start-date 2026-08-11
+```
+
 ## 常滑の独自展示・機力評価・コメント・機材交換（Phase 10）
 
 [対象日の番組](#日別データのdb取り込みphase-34)を取り込んでから実行します。浜名湖対応済みのDBに追加の列は不要です。既定の `--page all` で1Rあたり次の4画面を取得します。
