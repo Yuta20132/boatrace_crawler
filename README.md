@@ -576,3 +576,15 @@ python -m boatrace_crawler.cli collect-equipment --stadium 16 --kind boat --star
 ```
 
 モーターとボートの使用開始日は別々です。公式一覧に載った番号のみ登録します。
+
+## 宮島の独自展示・機力評価・選手コメント・機材交換（Phase 10）
+
+既存DBには [009_miyajima.sql](schema/migrations/009_miyajima.sql) を一度適用してください。「出足・回足」は合算評価のため `acceleration_turn_rating` に保存します。既存行はNULLです。番組を先に取り込み、[宮島公式](https://www.boatrace-miyajima.com/)の同じ応答から展示・評価・コメントを保存します。race、ratings、comments は同じ取得元です。コメントの更新時刻には日付がないため公開日時はNULLです。
+
+```sh
+python -m boatrace_crawler.cli collect-stadium --stadium 17 --date 2026-12-19 --race 1
+python -m boatrace_crawler.cli backfill-stadium --stadium 17 --start-date 2026-12-19 --end-date 2026-12-19
+DB_NAME=boatrace_phase7_test python -m boatrace_crawler.cli collect-equipment --stadium 17 --start-date 2026-10-20
+```
+
+機材は[交換告知](https://www.boatrace-miyajima.com/news_detail.html?id=763)と[当節の抽選表](https://www.boatrace-miyajima.com/raceinfo_timerank.html)で確認した番号のみ登録します。表には年がないため、告知と同年で取得日と表示日が一致する場合に限定しています。

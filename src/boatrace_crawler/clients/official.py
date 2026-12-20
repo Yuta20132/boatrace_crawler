@@ -58,6 +58,7 @@ STADIUM_PAGES = {
     13: {key: f"amagasaki_{key}" for key in ("race", "comments", "ratings", "before")},
     14: {"race": "naruto_race", "ratings": "naruto_ratings", "before": "naruto_before"},
     16: {"race": "kojima_race", "ratings": "kojima_ratings"},
+    17: {key: f"miyajima_{key}" for key in ("race",)},
     19: {key: f"shimonoseki_{key}" for key in ("race", "ratings", "comments")},
     20: {"race": "wakamatsu_race", "ratings": "wakamatsu_ratings"},
     21: {key: f"ashiya_{key}" for key in ("race", "ratings", "comments")},
@@ -111,6 +112,8 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
     ):
         key = "st02" if page == "kojima_race" else "syusso01"
         return f"https://www.kojimaboat.jp/asp/kyogi/16/pc/{key}{race:02d}.htm"
+    if stadium == 17 and page == "miyajima_race" and race and 1 <= race <= 12:
+        return f"https://www.boatrace-miyajima.com/race_common/require/kaisai_reload.php?race={race}&date={day:%Y%m%d}"
     if stadium == 11 and page == "biwako_race" and race and 1 <= race <= 12:
         return f"https://www.boatrace-biwako.jp/modules/yosou/cyokuzen.php?day={day:%Y%m%d}&race={race}&if=1&kind=2"
     if stadium == 4 and page == "heiwajima_ratings" and race is None:
@@ -173,6 +176,13 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
 def equipment_urls(
     start: date, stadium: int = 24, kind: str | None = None
 ) -> dict[str, str]:
+    if stadium == 17:
+        if kind is not None or start != date(2026, 10, 20):
+            raise ValueError("宮島は2026-10-20の交換告知に基づき両方を一括取得します")
+        return {
+            "miyajima_notice": "https://www.boatrace-miyajima.com/news_detail.html?id=763",
+            "miyajima_draw": "https://www.boatrace-miyajima.com/raceinfo_timerank.html",
+        }
     if stadium == 4:
         if kind != "motor":
             raise ValueError("平和島は --kind motor のみ対応しています")
