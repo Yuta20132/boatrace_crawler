@@ -104,3 +104,16 @@ def profile_number(cell: Tag) -> int:
     ):
         raise ValueError("登録番号が不正です")
     return int(value)
+
+
+def mobile_mark(cell: Tag) -> str | None:
+    icons = cell.select("img")
+    if not icons and cell_value(cell) is None:
+        return None
+    marks = {
+        f"/sp/page/yosou/images/icon_{key}.png": mark
+        for key, mark in zip(("doublecircle", "circle", "triangle", "x"), "◎○△×")
+    }
+    if len(icons) != 1 or cell.get_text(strip=True) or icons[0].get("src") not in marks:
+        raise ValueError("評価画像が不正です")
+    return marks[icons[0]["src"]]

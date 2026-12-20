@@ -31,6 +31,7 @@ def official_url(day: date, stadium: int, race: int | None, page: str) -> str:
 
 GAMAGORI = "https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml"
 STADIUM_PAGES = {
+    3: {"race": "edogawa_race"},
     2: {"race": "toda_race"},
     7: {key: f"gamagori_{key}" for key in ("race", "ratings", "comments")},
     6: {
@@ -72,6 +73,8 @@ def _site_origin(site: str) -> str:
 
 
 def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
+    if stadium == 3 and page == "edogawa_race" and race and 1 <= race <= 12:
+        return f"https://www.boatrace-edogawa.com/sp/ajax/ajax_syussou.php?day={day:%Y%m%d}&race={race}"
     if stadium == 2 and page == "toda_race" and race and 1 <= race <= 12:
         return f"https://www.boatrace-toda.jp/xml/kaisai/{day:%Y%m%d}/race_table_original_{race:02d}.xml"
     if stadium == 7:
@@ -125,10 +128,14 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
 def equipment_urls(
     start: date, stadium: int = 24, kind: str | None = None
 ) -> dict[str, str]:
-    if stadium in (6, 7, 8, 9, 10, 13, 15, 19, 20, 21, 23) and kind in (
+    if stadium in (3, 6, 7, 8, 9, 10, 13, 15, 19, 20, 21, 23) and kind in (
         "motor",
         "boat",
     ):
+        if stadium == 3:
+            return {
+                f"edogawa_{kind}": f"https://www.boatrace-edogawa.com/modules/kouryaku/{kind}_seiseki.php"
+            }
         if stadium == 15:
             return {
                 f"marugame_{kind}": f"https://www.marugameboat.jp/asp/htmlmade/marugame/{kind}/{kind}02.htm"
@@ -156,7 +163,7 @@ def equipment_urls(
         }
     if stadium != 24 or kind is not None:
         raise ValueError(
-            "浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津は --kind motor または boat を指定してください。大村は両方を一括取得します"
+            "江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津は --kind motor または boat を指定してください。大村は両方を一括取得します"
         )
     base = "https://omurakyotei.jp"
     return {

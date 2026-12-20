@@ -580,6 +580,8 @@ def _stadium_jobs(
     backfill: bool,
     force: bool,
 ) -> None:
+    if stadium == 3 and page == "ratings":
+        page = "race"
     if stadium == 20 and page == "comments":
         page = "ratings"
     pages = STADIUM_PAGES.get(stadium)
@@ -667,7 +669,7 @@ def collect_stadium(
     page: StadiumPage = "all",
     metadata: Path | None = None,
 ) -> None:
-    """戸田・浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋・唐津・大村の独自展示、機力評価、コメントを収集または再処理する。"""
+    """戸田・江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋・唐津・大村の独自展示、機力評価、コメントを収集または再処理する。"""
     day = _day(race_date)
     _stadium_jobs(day, day, stadium, race, page, metadata, False, False)
 
@@ -681,7 +683,7 @@ def backfill_stadium(
     page: StadiumPage = "all",
     force: ForceOption = False,
 ) -> None:
-    """登録済みの戸田・浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋・唐津・大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
+    """登録済みの戸田・江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・下関・若松・芦屋・唐津・大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
     _stadium_jobs(
         _day(start_date), _day(end_date), stadium, race, page, None, True, force
     )
@@ -727,26 +729,26 @@ def collect_equipment(
     metadata: Annotated[
         list[Path] | None,
         typer.Option(
-            help="浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津は1件、大村は展望・モーター・ボートの順に3件"
+            help="江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津は1件、大村は展望・モーター・ボートの順に3件"
         ),
     ] = None,
     kind: Annotated[
         str | None,
         typer.Option(
-            help="浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津のみ motor / boat"
+            help="江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津のみ motor / boat"
         ),
     ] = None,
 ) -> None:
-    """浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津・大村の公式資料から機材の使用世代を登録する。"""
+    """江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津・大村の公式資料から機材の使用世代を登録する。"""
     if not (
         (
-            stadium in (6, 7, 8, 9, 10, 13, 15, 19, 20, 21, 23)
+            stadium in (3, 6, 7, 8, 9, 10, 13, 15, 19, 20, 21, 23)
             and kind in ("motor", "boat")
         )
         or (stadium == 24 and kind is None)
     ):
         raise typer.BadParameter(
-            "浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津は --kind motor または boat を指定、大村は種類指定なしです"
+            "江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津は --kind motor または boat を指定、大村は種類指定なしです"
         )
     name = STADIUMS[stadium - 1]
     day = _day(start_date)

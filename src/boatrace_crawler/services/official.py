@@ -18,6 +18,7 @@ from boatrace_crawler.clients.official import (
 from boatrace_crawler.clients.tide import DATUM, TideKind, tide_url
 from boatrace_crawler.parsers.amagasaki import parse_amagasaki
 from boatrace_crawler.parsers.ashiya import parse_ashiya
+from boatrace_crawler.parsers.edogawa import parse_edogawa
 from boatrace_crawler.parsers.gamagori import (
     parse_daily_comments,
     parse_motor_marks,
@@ -201,6 +202,14 @@ def collect_official_page(
                     )
                 elif period:
                     save_period(session, parse_period(unpack(body), *period), fid)
+                elif page == "edogawa_race":
+                    ratings, exhibitions = parse_edogawa(body, day, race)
+                    save_race(
+                        session, day, stadium, page, race, fid, ratings, exhibitions
+                    )
+                    if not ratings or not exhibitions:
+                        status = "no_event"
+                        print(f"{day} 江戸川{race}R 機力または展示評価が未掲載")
                 elif page == "toda_race":
                     exhibitions, names = parse_toda(body)
                     save_race(
