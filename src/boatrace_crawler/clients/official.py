@@ -60,6 +60,7 @@ STADIUM_PAGES = {
     16: {"race": "kojima_race", "ratings": "kojima_ratings"},
     17: {key: f"miyajima_{key}" for key in ("race",)},
     18: {"race": "tokuyama_race", "ratings": "tokuyama_ratings"},
+    22: {"race": "fukuoka_race", "ratings": "fukuoka_ratings"},
     19: {key: f"shimonoseki_{key}" for key in ("race", "ratings", "comments")},
     20: {"race": "wakamatsu_race", "ratings": "wakamatsu_ratings"},
     21: {key: f"ashiya_{key}" for key in ("race", "ratings", "comments")},
@@ -124,6 +125,14 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
         if page == "tokuyama_race":
             return f"https://www.boatrace-tokuyama.jp/tenji-keisoku/pc/?day={day:%Y%m%d}&race={race:02d}"
         return f"https://www.boatrace-tokuyama.jp/modules/yosou/syussou.php?day={day:%Y%m%d}&race={race}&if=1"
+    if (
+        stadium == 22
+        and page in STADIUM_PAGES[22].values()
+        and race
+        and 1 <= race <= 12
+    ):
+        path = "tenji_info" if page == "fukuoka_race" else "syussou"
+        return f"https://www.boatrace-fukuoka.com/modules/yosou/{path}.php?day={day:%Y%m%d}&race={race}&if=1"
     if stadium == 11 and page == "biwako_race" and race and 1 <= race <= 12:
         return f"https://www.boatrace-biwako.jp/modules/yosou/cyokuzen.php?day={day:%Y%m%d}&race={race}&if=1&kind=2"
     if stadium == 4 and page == "heiwajima_ratings" and race is None:
@@ -273,9 +282,15 @@ def equipment_urls(
         return {
             f"{site}_{kind}": base if kind == "motor" else base + "?page=index_boat"
         }
+    if stadium == 22:
+        if kind != "boat":
+            raise ValueError("福岡は --kind boat のみ対応しています")
+        return {
+            "fukuoka_boat": "https://www.boatrace-fukuoka.com/modules/datafile/?page=index_boat"
+        }
     if stadium != 24 or kind is not None:
         raise ValueError(
-            "江戸川・多摩川・浜名湖・蒲郡・常滑・津・三国・びわこ・住之江・尼崎・鳴門・丸亀・児島・徳山・下関・若松・芦屋・唐津は --kind motor または boat を指定してください。大村は両方を一括取得します"
+            "江戸川・多摩川・浜名湖・蒲郡・常滑・津・三国・びわこ・住之江・尼崎・鳴門・丸亀・児島・徳山・下関・若松・芦屋・唐津は --kind motor または boat を指定してください。福岡は boat のみです。大村は両方を一括取得します"
         )
     base = "https://omurakyotei.jp"
     return {

@@ -94,6 +94,8 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
         return _suminoe_roster(doc, start, kind)
     if stadium == 18:
         return _tokuyama_roster(doc, start, kind)
+    if stadium == 22:
+        return _fukuoka_roster(doc, start, kind)
     if stadium == 16:
         return _kojima_roster(doc, start, kind)
     if stadium == 15:
@@ -420,6 +422,48 @@ def _tokuyama_roster(doc: BeautifulSoup, start: date, kind: Kind) -> list[int]:
         numbers.add(number)
     if not numbers:
         raise ValueError("徳山の機材一覧が空です")
+    return sorted(numbers)
+
+
+def _fukuoka_roster(doc: BeautifulSoup, start: date, kind: Kind) -> list[int]:
+    from urllib.parse import parse_qs, urlsplit
+
+    # モーター成績には使用開始日が無いため、ボートだけ世代登録する。
+    if kind != "boat":
+        raise ValueError("福岡のモーター使用開始日は未確認です")
+    dates = re.findall(
+        r"現ボートの使用開始\s*[：:]\s*(\d+年\d+月\d+日)", doc.get_text(strip=True)
+    )
+    tables = doc.select("table.table")
+    rows = tables[0].select("tr") if tables else []
+    if (
+        not doc.title
+        or doc.title.get_text(strip=True)
+        != "ボートレース福岡 Official Site - ボート成績"
+        or len(dates) != 1
+        or datetime.strptime(dates[0], "%Y年%m月%d日").date() != start
+        or len(tables) != 1
+        or not rows
+        or rows[0].select_one("th").get_text(strip=True) != "ボート番号"
+    ):
+        raise ValueError("福岡のボート一覧・使用開始日が一致しません")
+    numbers = set()
+    for row in rows[1:]:
+        link = row.select_one("td.col1 a")
+        if not link:
+            raise ValueError("福岡のボート番号リンクがありません")
+        number = int(link.get_text(strip=True))
+        params = parse_qs(urlsplit(link.get("href", "")).query)
+        if (
+            params.get("page") != ["index_boat_hist"]
+            or params.get("boat_no") != [str(number)]
+            or not 1 <= number <= 65535
+            or number in numbers
+        ):
+            raise ValueError("福岡のボート番号が不正です")
+        numbers.add(number)
+    if not numbers:
+        raise ValueError("福岡のボート一覧が空です")
     return sorted(numbers)
 
 
