@@ -51,7 +51,10 @@ def check_day(engine: Engine, day: date) -> None:
     if engine.url.database == "boatrace" and not date(2026, 11, 1) <= day <= date(
         2026, 12, 31
     ):
-        raise ValueError(f"{day}: 開発用boatraceの対象期間外です")
+        # 期間制限はスキーマ名 boatrace だけに掛かる。期間外は別スキーマへ保存する。
+        raise ValueError(
+            f"{day}: 開発用boatraceの対象期間外です。期間外の開催日はDB_NAMEをboatrace以外の専用スキーマにしてください"
+        )
 
 
 def _validate(raw: RawSnapshot, day: date, source: str) -> None:

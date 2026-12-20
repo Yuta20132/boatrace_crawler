@@ -74,7 +74,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli import-raw --d
 
 ## 過去の一括取得（Phase 4）
 
-既存26表の環境は先に下記の差分SQLを適用してください。JSTの前日までを両端含みで指定します。開発用のスキーマ名 `boatrace` では、DB書き込み対象を開催日2026-11-01〜2026-12-31に制限します。範囲外の日を含む指定は開始前に拒否します。
+既存26表の環境は先に下記の差分SQLを適用してください。JSTの前日までを両端含みで指定します。開発用のスキーマ名 `boatrace` では、DB書き込み対象を開催日2026-11-01〜2026-12-31に制限します。範囲外の日を含む指定は開始前に拒否します。2025年など期間外の開催日は [専用スキーマ](#開発用期間外の開催日2025年など) を使います。
 
 ```sh
 docker compose build crawler
@@ -94,6 +94,23 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli import-raw --d
 同じ範囲で再実行すると、完了済みの取得元・日（ZIPは年）をスキップします。`--force` は再取得です。保存済みの未公開原文は先に再処理し、失敗したらその対象の後続公開を止めます。独立した日を処理してから、失敗があれば非ゼロ終了します。修復後の原文は元のハッシュと一致する必要があります。取得・取り込みの成否は `collection_attempts`、実際の公開時刻は `source_fetches` で確認できます。Open API の `grade_number` は、対象日の節が公式日程または出走表で登録済みなら `meetings.grade_number` にも書きます。節内でコードが一意でないときは更新しません。
 
 表示する件数は今回処理した原文の集計です。`stadium_days` は場数の日別合計、`preview_missing` は展示タイムがない枠の割合、`pending_results` は結果ブロック未掲載数、`missing_payouts` は結果があり払戻明細がないレース数です。未提供の指標は N/A です。過去版の取得日時を締切前に戻す処理はありません。
+
+## 開発用期間外の開催日（2025年など）
+
+スキーマ名が `boatrace` のときは、`open-api`、`import-raw`、`fetch-raw`、`backfill` などのDB書き込みが開催日2026-11-01〜2026-12-31に限られます。2025年の取得・取り込みはこの制限を外さず、`boatrace` 以外の空の専用スキーマを使います。`DB_NAME` をそのスキーマ名にすると期間制限は掛かりません。取得時刻・公開時刻は実際の処理時刻のままです。過去分の番組取り込みでも、より新しい選手マスタを古い値や欠損で上書きしません。失敗した日は同じ日付を指定して再開できます。
+
+接続ユーザーがそのスキーマを使えることを確認し、空のスキーマを作成してから現行DDLを適用します。スキーマ作成はこのリポジトリのコマンドには含まれません。
+
+```sh
+# 例: 空の boatrace_history を作成したあと
+docker compose run --build --rm -e DB_NAME=boatrace_history init-db boatrace.sql
+docker compose run --rm -T -e DB_NAME=boatrace_history crawler python -m boatrace_crawler.cli seed-stadiums
+docker compose run --rm -T -e DB_NAME=boatrace_history crawler python -m boatrace_crawler.cli backfill --start-date 2025-06-01 --end-date 2025-06-01
+```
+
+ホストから実行する場合は `DB_NAME=boatrace_history` を付けて `init_db.py`、`seed-stadiums`、`backfill` または `open-api --date 2025-06-01` を実行します。DBに書かず原文だけ確認するときは `inspect-api --date 2025-06-01` を使います。同じ日の再実行は完了済みをスキップし、未公開の原文があれば先に再処理します。
+
+2026年12月時点の `backfill --source auto` では、2025年の1日指定は日別v1、2025-01-01〜2025-12-31の通年指定は年別ZIPになります。この環境では通年のダウンロードは行いません。全国公式オッズや各場公式は、現行画面が過去開催日を返さない場合や、児島のように当日・翌日以外の新規取得を拒否する場合があります。場公式の2025年分が残っているかは、この変更では確認していません。
 
 ## 全24場の相対風向
 
