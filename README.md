@@ -542,3 +542,14 @@ python -m boatrace_crawler.cli backfill-stadium --stadium 11 --start-date 2026-1
 python -m boatrace_crawler.cli collect-equipment --stadium 11 --kind motor --start-date 2026-04-08
 python -m boatrace_crawler.cli collect-equipment --stadium 11 --kind boat --start-date 2026-04-08
 ```
+
+## 住之江の選手コメント・機材交換（Phase 10）
+
+番組取り込み後、[新聞5社の特設サイト](https://boatrace-sp.jp/suminoe_yosou_comment/)の対象開催に限り、場・開催日・R・枠・登録番号を照合して選手コメントを保存します。発言時刻は不明のためNULLです。予想印は機力評価に含めません。独自展示は非開催で未確認です。機材一覧は種別ごとに現行の使用開始日を指定します。開発用DBの対象期間外の例は専用テストDBで実行してください。
+
+```sh
+python -m boatrace_crawler.cli collect-stadium --stadium 12 --date 2026-12-02 --page comments --race 1
+python -m boatrace_crawler.cli backfill-stadium --stadium 12 --start-date 2026-12-02 --end-date 2026-12-02
+python -m boatrace_crawler.cli collect-equipment --stadium 12 --kind motor --start-date 2026-03-23
+python -m boatrace_crawler.cli collect-equipment --stadium 12 --kind boat --start-date 2026-03-23
+```

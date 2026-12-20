@@ -364,7 +364,7 @@ CREATE TABLE `racer_comments` (
   `race_id` BIGINT UNSIGNED NULL COMMENT '発言の対象レースがページで特定できる場合のraces.id',
   `published_at_utc` DATETIME(6) NULL COMMENT 'CMの掲載日＋表示時刻。日付・時刻を確定できた場合のみUTC化',
   `comment_type` VARCHAR(16) NOT NULL COMMENT '発言に付く前検・直前・レース後などのラベルを正規化。判別不能はunknown',
-  `body` TEXT NOT NULL COMMENT '蒲郡の前日記事・本日記事、大村CM・OM、浜名湖の選手成績「前日」、三国の選手成績、唐津の選手コメント（前日/直前）、常滑・津・尼崎・下関・若松・芦屋の選手コメント欄の本文',
+  `body` TEXT NOT NULL COMMENT '住之江の新聞5社特設サイトのprogram[0][].comment、蒲郡の前日記事・本日記事、大村CM・OM、浜名湖の選手成績「前日」、三国の選手成績、唐津の選手コメント（前日/直前）、常滑・津・尼崎・下関・若松・芦屋の選手コメント欄の本文',
   `meeting_id` BIGINT UNSIGNED NULL COMMENT '大村・浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋の開催節を公式日程と照合した meetings.id',
   `page_date` DATE NULL COMMENT '浜名湖・常滑・津・尼崎・下関・若松の選択日data-day、蒲郡の日別JSのURL、芦屋の選択タブのリンクdayまたは大村CMのリンクdayで照合した対象開催日（JST）。発言日時とは別。旧行はNULL',
   PRIMARY KEY (fetch_id, item_index),
@@ -375,7 +375,7 @@ CREATE TABLE `racer_comments` (
   FOREIGN KEY (meeting_id) REFERENCES meetings (id),
   FOREIGN KEY (racer_number) REFERENCES racers (racer_number),
   FOREIGN KEY (stadium_number) REFERENCES stadiums (stadium_number)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='蒲郡の前日記事・本日記事、大村CM・OM、浜名湖の選手成績、三国の選手成績、唐津の選手コメント（前日/直前）、常滑・津・尼崎・下関・若松・芦屋の選手コメント｜取得ページ内の1発言';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='住之江の新聞5社特設サイトのprogram[0][].comment、蒲郡の前日記事・本日記事、大村CM・OM、浜名湖の選手成績、三国の選手成績、唐津の選手コメント（前日/直前）、常滑・津・尼崎・下関・若松・芦屋の選手コメント｜取得ページ内の1発言';
 
 CREATE TABLE `pre_inspections` (
   `meeting_id` BIGINT UNSIGNED NOT NULL COMMENT '公式日程の場・節初日で meetings.id を解決',

@@ -90,6 +90,8 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
     from urllib.parse import parse_qs, urlsplit
 
     doc = BeautifulSoup(body.decode(), "lxml")
+    if stadium == 12:
+        return _suminoe_roster(doc, start, kind)
     if stadium == 15:
         return _marugame_roster(doc, start, kind)
     if stadium == 7:
@@ -321,4 +323,46 @@ def _marugame_roster(doc: BeautifulSoup, start: date, kind: Kind) -> list[int]:
         numbers.add(number)
     if not numbers:
         raise ValueError("丸亀の機材番号が未掲載です")
+    return sorted(numbers)
+
+
+def _suminoe_roster(doc: BeautifulSoup, start: date, kind: Kind) -> list[int]:
+    motor = kind == "motor"
+    label = "モーター" if motor else "ボート"
+    title = "モーターランキング" if motor else "ボートデータ"
+    dates = re.findall(
+        rf"現{label}の使用開始\s*[：:]\s*(\d+年\d+月\d+日)", doc.get_text(strip=True)
+    )
+    if (
+        not doc.title
+        or doc.title.get_text(strip=True)
+        != title + "｜ボートレース住之江オフィシャルウェブサイト"
+        or len(dates) != 1
+        or datetime.strptime(dates[0], "%Y年%m月%d日").date() != start
+    ):
+        raise ValueError("住之江の機材一覧・使用開始日が不一致です")
+    # 前節比の異なる左右のランキングから同一機番を二重登録しない。
+    tables = doc.select(".mrank table" if motor else ".boat_wrap table#list")
+    idx = 2 if motor else 0
+    if len(tables) != 1 or [
+        c.get_text(strip=True) for c in tables[0].select("thead th")
+    ][idx : idx + 1] != [label + "番号"]:
+        raise ValueError("住之江の番号列が不正です")
+    numbers = set()
+    for row in tables[0].select("tbody tr"):
+        cells = row.find_all("td", recursive=False)
+        if len(cells) <= idx or "col1" not in cells[idx].get("class", []):
+            raise ValueError("住之江の機材番号欄が不正です")
+        number = int(cells[idx].get_text(strip=True))
+        if not 1 <= number <= 999 or number in numbers:
+            raise ValueError("住之江の機材番号が範囲外または重複しています")
+        if motor:
+            link = cells[idx].a
+            if not link or not link.get("data-href", "").endswith(
+                f"/motor_result/motor_result12{number:03d}.htm"
+            ):
+                raise ValueError("住之江の履歴と機番が一致しません")
+        numbers.add(number)
+    if not numbers:
+        raise ValueError("住之江の機材一覧が空です")
     return sorted(numbers)

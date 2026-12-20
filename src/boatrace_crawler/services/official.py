@@ -35,6 +35,7 @@ from boatrace_crawler.parsers.omura import parse_comments, parse_race
 from boatrace_crawler.parsers.open_api.models import JST
 from boatrace_crawler.parsers.period import parse_period
 from boatrace_crawler.parsers.shimonoseki import parse_shimonoseki
+from boatrace_crawler.parsers.suminoe import parse_suminoe
 from boatrace_crawler.parsers.tamagawa import parse_tamagawa
 from boatrace_crawler.parsers.tide import hourly_tides
 from boatrace_crawler.parsers.toda import parse_toda
@@ -141,6 +142,7 @@ def collect_official_page(
                     .replace(tzinfo=None)
                     if page
                     in (
+                        "suminoe_comments",
                         "omura_comments",
                         "tokoname_comments",
                         "amagasaki_comments",
@@ -187,6 +189,8 @@ def collect_official_page(
                     raise ValueError("取得URLまたは対象日が一致しません")
             else:
                 extension = "txt" if tide else "lzh" if period else "html"
+                if page == "suminoe_comments":
+                    extension = "json"
                 if url.endswith(".xml"):
                     extension = "xml"
                 if url.endswith(".js"):
@@ -259,6 +263,7 @@ def collect_official_page(
                         status = "no_event"
                 elif page.startswith(
                     (
+                        "suminoe_",
                         "tokoname_",
                         "tsu_",
                         "mikuni_",
@@ -271,6 +276,7 @@ def collect_official_page(
                     )
                 ):
                     parser = {
+                        12: parse_suminoe,
                         8: parse_tokoname,
                         9: parse_tsu,
                         10: parse_mikuni,
