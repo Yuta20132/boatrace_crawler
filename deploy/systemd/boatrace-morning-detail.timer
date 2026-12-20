@@ -1,0 +1,10 @@
+[Unit]
+Description=05:30 JST pre-inspection and comments
+
+[Timer]
+OnCalendar=*-*-* 05:30:00 Asia/Tokyo
+Persistent=true
+Unit=boatrace-job@morning-detail.service
+
+[Install]
+WantedBy=timers.target

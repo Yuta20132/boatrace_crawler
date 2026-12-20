@@ -438,6 +438,49 @@ uv run python -m boatrace_crawler.cli analyze-comments --date 2026-11-02 --stadi
 
 専用の `boatrace_phase8_test` に現行DDLと24場を用意し、`DB_NAME=boatrace_phase8_test BOATRACE_TEST_MYSQL=1 uv run pytest tests/test_external.py` で確認できます。
 
+## 定期実行・監視・バックアップ（Phase 9）
+
+既存の `open-api`、`collect-odds`、`collect-official`、`collect-stadium`、`collect-period` と同じサービスを、全開催場向けの単発ジョブから呼びます。手動確認は次のとおりです。
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli job --help
+docker compose run --rm -T crawler python -m boatrace_crawler.cli job realtime
+```
+
+| 日本時間 | ジョブ | 内容 |
+|---|---|---|
+| 01:00 | `daily-previous` | 前日の Open API 再取得、未確定の公式結果、未公開の締切時オッズ |
+| 02:00 | `check-previous` | 前日の結果・締切時オッズ欠損、重複、未公開原文。取り逃した締切前オッズは欠測件数のみ |
+| 03:00 | `backup` | `mysqldump` と `BACKUP_VERIFY_DB` への復元、テーブル件数の照合 |
+| 05:00 | `morning-program` | 当日出走表・開催日程・特記・得点率 |
+| 05:30 | `morning-detail` | 前検と公開済みコメント・機力 |
+| 06:00〜23:59 の10分ごと | `open-api` | 当日 Open API の取得と差分保存 |
+| 06:00〜23:59 の毎分 | `realtime` | 締切10・5・1分前の予定オッズ、展示後の直前・独自展示、締切後の未公開結果と締切時オッズ |
+| 起動時 | `resume` | 前日・当日の未公開原文の公開と当日 Open API。過ぎた予定オッズは補完しない |
+| 毎月1日 04:00 | `monthly-period` | 当年の期別成績ファイルを再取得 |
+
+- 同じジョブの多重起動はホストとコンテナ内のロックで拒否し、ログへ `skipped overlapping` を残します。実行日、場、R、取得件数、登録件数、所要時間、終了状態は標準出力と `JOB_LOG_DIR/jobs.jsonl` に書きます。
+- `realtime` は `collect-odds --mode scheduled` と同じく、予定枠の60秒を過ぎた倍率を現在値で埋めません。欠測は `check-previous` と `monitor` が件数で示します。
+- 丸亀（15）は場公式の独自展示収集が未対応のため、全国公式の直前・結果・オッズだけを対象にします。
+- バックアップの復元先は `DB_NAME` と別の専用スキーマにし、事前に空で作成します。ダンプは Git に含めません。
+- `monitor` はジョブログの連続失敗、開催時間中の当日 Open API 更新、原文とバックアップ先の空き容量を見ます。`MONITOR_MIN_FREE_MB` は環境のディスクに合わせて設定します。未設定なら監視は失敗します。
+- スキーマ名 `boatrace` は開催日 2026-11-01〜2026-12-31 以外の書き込みを拒否します。この制限は残します。2027年以降や期間外の検証では `DB_NAME` を `boatrace` 以外にしてください。
+- 手順書の配置案では原文を HDD 側へ置く例として `HOST_DATA_DIR=/data/boatrace` があります。実際のマウントと共有 MySQL の保存先は環境で確認してください。機材の CPU や容量の数値要件はリポジトリでは定めません。
+
+systemd の作業ディレクトリはリポジトリ直下です。`deploy/systemd/` の `__REPO_ROOT__` を実際のパスに置き換え、unit と timer を配置します。非対話実行では Compose の `run` に `-T` を付けます。
+
+```sh
+sudo cp deploy/systemd/boatrace-* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now boatrace-resume.service
+sudo systemctl enable --now boatrace-daily-previous.timer boatrace-check-previous.timer \
+  boatrace-backup.timer boatrace-morning-program.timer boatrace-morning-detail.timer \
+  boatrace-open-api.timer boatrace-realtime.timer boatrace-monitor.timer \
+  boatrace-monthly-period.timer
+```
+
+日次 timer は `Persistent=true` で停止中の実行を再開します。毎分・10分ごとの timer は取り逃しを後追いしません。
+
 ## MySQL スキーマ
 
 MySQL 8.0.16 以降の空の専用スキーマに、DDL 権限のあるユーザーで [29 テーブルの定義](schema/boatrace.sql) を適用します。`init-db` は `crawler` と同じ接続設定を使います。対話実行で `DB_PASSWORD` が未設定の場合はパスワードを入力できます。

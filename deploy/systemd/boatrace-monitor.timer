@@ -1,0 +1,11 @@
+[Unit]
+Description=Monitor consecutive failures, stall, and free space
+
+[Timer]
+OnCalendar=*-*-* 06..23:05/10:00 Asia/Tokyo
+OnCalendar=*-*-* 02:10:00 Asia/Tokyo
+Persistent=true
+Unit=boatrace-job@monitor.service
+
+[Install]
+WantedBy=timers.target

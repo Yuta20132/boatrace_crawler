@@ -1,0 +1,10 @@
+[Unit]
+Description=01:00 JST previous-day results
+
+[Timer]
+OnCalendar=*-*-* 01:00:00 Asia/Tokyo
+Persistent=true
+Unit=boatrace-job@daily-previous.service
+
+[Install]
+WantedBy=timers.target
