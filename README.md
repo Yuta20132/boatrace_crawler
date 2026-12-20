@@ -201,6 +201,17 @@ docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boa
 
 他場の計画は[場別ブランチ一覧](document/stadium_branches.md)を参照してください。
 
+## 三国の独自展示・コメント・機材交換（Phase 10）
+
+2026-12-20に12月18日・19日分を確認しました。[独自展示](https://www.boatrace-mikuni.jp/modules/yosou/group-cyokuzen.php?day=20261218&race=1&kind=2&if=1)は一周・まわり足・直線（秒）を保存し、半周はNULLです。[選手成績](https://www.boatrace-mikuni.jp/modules/yosou/group-syussou.php?day=20261218&race=1&if=1)は当該Rの選手コメントだけを保存し、発言時刻はNULLです。評価欄は前日予想のため機力評価から除外します。番組の取り込み後に実行してください。
+
+```sh
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 10 --date 2026-12-19 --race 1
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 10 --start-date 2026-12-18 --end-date 2026-12-19
+```
+
+再処理は `--page race` または `--page comments` と `--metadata` を指定します。[モーター](https://www.boatrace-mikuni.jp/modules/datafile/)と[ボート](https://www.boatrace-mikuni.jp/modules/datafile/?page=index_boat)は使用開始日が開発用DBの対象期間外です。専用テストDBで `collect-equipment --stadium 10 --kind motor --start-date 2026-03-07` を実行し、ボートは `--kind boat` に変更します。
+
 ## 津の独自展示・機力評価・コメント・機材交換（Phase 10）
 
 2026-12-20に津公式の12月19日・20日分を確認しました。先に対象日の番組を取り込んでください。3画面ともレース単位で、選択中の開催日・R番号と枠別の登録番号を照合します。
