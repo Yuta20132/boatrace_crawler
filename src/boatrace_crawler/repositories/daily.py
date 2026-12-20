@@ -1,3 +1,4 @@
+import json
 from collections import defaultdict
 from datetime import UTC, date, datetime
 from typing import Any
@@ -11,6 +12,7 @@ from boatrace_crawler.parsers.open_api.models import JST, Race
 from boatrace_crawler.repositories.equipment import generations
 from boatrace_crawler.repositories.external import external_inputs
 from boatrace_crawler.repositories.source_fetch import source_fetches
+from boatrace_crawler.stadium_seed import STADIUM_FACTS, plan_stadium_fill
 
 STADIUMS = "桐生 戸田 江戸川 平和島 多摩川 浜名湖 蒲郡 常滑 津 三国 びわこ 住之江 尼崎 鳴門 丸亀 児島 宮島 徳山 下関 若松 芦屋 福岡 唐津 大村".split()
 UNITS = {
@@ -30,6 +32,38 @@ def seed_stadiums(session: Session) -> None:
         ),
         [{"n": n, "name": name} for n, name in enumerate(STADIUMS, 1)],
     )
+    # 既存の場名・水面登録は残し、確認済みの固定情報だけNULL列へ入れる。
+    for fact in STADIUM_FACTS:
+        row = (
+            session.execute(
+                text(
+                    """SELECT official_name, prefecture, water_type, has_tide,
+                    course_width_m, has_original_exhibition, reference_urls
+                    FROM stadiums WHERE stadium_number=:n FOR UPDATE"""
+                ),
+                {"n": fact["stadium_number"]},
+            )
+            .mappings()
+            .one()
+        )
+        updates, refs = plan_stadium_fill(dict(row), fact)
+        current_refs = row["reference_urls"] or {}
+        if isinstance(current_refs, str):
+            current_refs = json.loads(current_refs)
+        if not updates and refs == dict(current_refs):
+            continue
+        assignments = ", ".join(f"{key}=:{key}" for key in updates)
+        prefix = f"{assignments}, " if assignments else ""
+        session.execute(
+            text(
+                f"UPDATE stadiums SET {prefix}reference_urls=:refs WHERE stadium_number=:n"
+            ),
+            {
+                **updates,
+                "refs": json.dumps(refs, ensure_ascii=False),
+                "n": fact["stadium_number"],
+            },
+        )
 
 
 def _ensure(session: Session, table: Table, rows: list[Row]) -> None:

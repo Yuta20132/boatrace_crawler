@@ -60,7 +60,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-odds -
 
 ## 日別データのDB取り込み（Phase 3.4）
 
-初期化済みのスキーマに24場を登録してから実行します。`seed-stadiums` は既存の場情報を保持します。開発用 `boatrace` の対象期間は [AGENTS.md](AGENTS.md#db変更と運用) を確認してください。
+初期化済みのスキーマに24場を登録してから実行します。`seed-stadiums` は既存の場名と、すでに入っている水面情報を保持します。公式資料で確認した正式名称、都道府県、水質、干満差、スタートライン位置のホーム側幅、独自展示の有無は、該当列がNULLのときだけ入れ、出典URLを `reference_urls` に残します。緯度・経度・スタート進行方位は未確認のためNULLのままです。尼崎のコース幅は公式図が55.937mで、列の小数2桁に丸めずに入らないためNULLです。江戸川の独自展示は公式の独自計測案内を確認できていないためNULLです。開発用 `boatrace` の対象期間は [AGENTS.md](AGENTS.md#db変更と運用) を確認してください。
 
 ```sh
 docker compose run --rm -T crawler python -m boatrace_crawler.cli seed-stadiums

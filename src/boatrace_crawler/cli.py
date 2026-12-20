@@ -195,7 +195,7 @@ def inspect_odds(
 
 @app.command()
 def seed_stadiums() -> None:
-    """未登録の場だけを追加する。"""
+    """未登録の場を追加し、確認済みの固定情報はNULLの列だけ埋める。"""
     try:
         engine = make_engine(DatabaseSettings())
         try:
