@@ -90,6 +90,8 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
     from urllib.parse import parse_qs, urlsplit
 
     doc = BeautifulSoup(body.decode(), "lxml")
+    if stadium == 15:
+        return _marugame_roster(doc, start, kind)
     if stadium == 7:
         return _gamagori_roster(doc, start, kind)
     label, title = {
@@ -226,4 +228,42 @@ def _gamagori_roster(doc: BeautifulSoup, start: date, kind: Kind) -> list[int]:
         ):
             raise ValueError("蒲郡の機材番号が重複または履歴と不一致です")
         numbers.add(number)
+    return sorted(numbers)
+
+
+def _marugame_roster(doc: BeautifulSoup, start: date, kind: Kind) -> list[int]:
+    label = "モーター" if kind == "motor" else "ボート"
+    tables = doc.select("table#mot_list")
+    dates = re.findall(
+        label + r"使用開始：([0-9]{4}/[0-9]{1,2}/[0-9]{1,2})", doc.get_text(strip=True)
+    )
+    if (
+        not doc.title
+        or doc.title.get_text(strip=True)
+        != "モーター・ボートデータ｜ボートレースまるがめオフィシャルサイト"
+        or len(tables) != 1
+        or len(dates) != 1
+        or datetime.strptime(dates[0], "%Y/%m/%d").date() != start
+    ):
+        raise ValueError("丸亀の機材一覧・使用開始日が一致しません")
+    headers = tables[0].select("thead th")
+    if not headers or headers[0].get_text(strip=True) != "▼" + label + "番号":
+        raise ValueError("丸亀の機材番号列がありません")
+    numbers = set()
+    for row in tables[0].select(":scope > tbody > tr"):
+        cells = row.find_all("td", recursive=False)
+        if len(cells) != len(headers):
+            raise ValueError("丸亀の機材一覧の列数が不正です")
+        number = int(cells[0].get_text(strip=True))
+        if not 1 <= number <= 65535 or number in numbers:
+            raise ValueError("丸亀の機材番号が範囲外または重複しています")
+        if kind == "motor":
+            link = cells[0].a
+            if not link or not link.get("href", "").endswith(
+                f"/motor_result/motor_result15{number:03d}.htm"
+            ):
+                raise ValueError("丸亀の機番と履歴リンクが一致しません")
+        numbers.add(number)
+    if not numbers:
+        raise ValueError("丸亀の機材番号が未掲載です")
     return sorted(numbers)

@@ -201,6 +201,17 @@ docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boa
 
 他場の計画は[場別ブランチ一覧](document/stadium_branches.md)を参照してください。
 
+## 丸亀の機材交換（Phase 10）
+
+2026-12-20に[モーター](https://www.marugameboat.jp/asp/htmlmade/marugame/motor/motor02.htm)と[ボート](https://www.marugameboat.jp/asp/htmlmade/marugame/boat/boat02.htm)の使用開始日・番号を確認しました。開始日が開発用DBの対象期間外なので専用テストDBで実行します。再処理は各コマンドに `--metadata` で保存済みのメタデータを1件指定します。
+
+```sh
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 15 --kind motor --start-date 2026-09-17
+docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 15 --kind boat --start-date 2026-06-25
+```
+
+非開催日の公式サイトでは過去の独自展示・機力評価・コメントの取得先が確認できず、丸亀の `collect-stadium` と `backfill-stadium` は未対応です。
+
 ## 三国の独自展示・コメント・機材交換（Phase 10）
 
 2026-12-20に12月18日・19日分を確認しました。[独自展示](https://www.boatrace-mikuni.jp/modules/yosou/group-cyokuzen.php?day=20261218&race=1&kind=2&if=1)は一周・まわり足・直線（秒）を保存し、半周はNULLです。[選手成績](https://www.boatrace-mikuni.jp/modules/yosou/group-syussou.php?day=20261218&race=1&if=1)は当該Rの選手コメントだけを保存し、発言時刻はNULLです。評価欄は前日予想のため機力評価から除外します。番組の取り込み後に実行してください。
