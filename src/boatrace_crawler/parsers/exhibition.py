@@ -15,6 +15,7 @@ class Exhibition:
     exhibition_rating: Decimal | None = None
     rating_max: int | None = None
     racer_number: int | None = None
+    half_lap_time_sec: Decimal | None = None
 
 
 def cell_value(cell: Tag) -> str | None:

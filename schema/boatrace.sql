@@ -329,7 +329,7 @@ CREATE TABLE `original_exhibitions` (
   `entry_number` TINYINT UNSIGNED NOT NULL COMMENT 'Open APIの枠キーB、場公式の艇番。進入順に依存しない',
   `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
   `lap_time_sec` DECIMAL(6,3) NULL COMMENT '各場の独自展示表の「一周」欄。大村はOM。非提供・未計測ならNULL',
-  `half_lap_time_sec` DECIMAL(6,3) NULL COMMENT '三国などの独自展示「半周ラップ」秒。大村ではNULL',
+  `half_lap_time_sec` DECIMAL(6,3) NULL COMMENT '桐生の独自展示「半周」秒。大村ではNULL',
   `turn_time_sec` DECIMAL(6,3) NULL COMMENT '各場の独自展示表の「まわり足」欄。大村はOM。非提供・未計測ならNULL',
   `straight_time_sec` DECIMAL(6,3) NULL COMMENT '各場の独自展示表の「直線」欄。大村はOM。非提供・未計測ならNULL',
   `exhibition_rating` DECIMAL(4,1) NULL COMMENT '唐津の展示タイム・OM「展示評価」',
@@ -339,13 +339,13 @@ CREATE TABLE `original_exhibitions` (
   PRIMARY KEY (race_id, entry_number, fetch_id),
   FOREIGN KEY (race_id, entry_number) REFERENCES race_entries (race_id, entry_number),
   FOREIGN KEY (fetch_id) REFERENCES source_fetches (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='各場公式の展示表（大村 OM・浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋・三国）｜枠別の独自計測';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='各場公式の展示表（大村 OM・浜名湖・蒲郡・常滑・津・尼崎・下関・若松・芦屋・三国・唐津・桐生・戸田・江戸川）｜枠別の独自計測・展示評価';
 
 CREATE TABLE `entry_motor_ratings` (
   `race_id` BIGINT UNSIGNED NOT NULL COMMENT 'ページまたはAPIの開催日・場・R番号で races.id を解決',
   `entry_number` TINYINT UNSIGNED NOT NULL COMMENT 'Open APIの枠キーB、場公式の艇番。進入順に依存しない',
   `fetch_id` BIGINT UNSIGNED NOT NULL COMMENT 'この観測の取得時に発行した source_fetches.id',
-  `motor_rating` VARCHAR(32) NULL COMMENT '唐津の出走表の素性、蒲郡のモーターパワー（前節までの10段階・新）、芦屋のモーター履歴の前節評価、常滑のモーター履歴の評価、浜名湖・尼崎のモーター評価・履歴の評価、直前気配のモーター評価、OMのM評価。画像なら凡例で意味を確認して対応する表示記号を保存',
+  `motor_rating` VARCHAR(32) NULL COMMENT '桐生のモーター素性、唐津の出走表の素性、蒲郡のモーターパワー（前節までの10段階・新）、芦屋のモーター履歴の前節評価、常滑のモーター履歴の評価、浜名湖・尼崎のモーター評価・履歴の評価、直前気配のモーター評価、OMのM評価。画像なら凡例で意味を確認して対応する表示記号を保存',
   `acceleration_rating` VARCHAR(32) NULL COMMENT '江戸川・唐津・津の出走表・蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績・OMの出足。画像なら凡例で意味を確認して対応する表示記号を保存',
   `straight_rating` VARCHAR(32) NULL COMMENT '江戸川・唐津・津の出走表・蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績・OMの伸足。画像なら凡例で意味を確認して対応する表示記号を保存',
   `turn_rating` VARCHAR(32) NULL COMMENT '蒲郡の番記者の機力診断・浜名湖・常滑・下関・若松の選手成績の回足、浜名湖・尼崎の直前気配の回り足、OMの回足。画像なら凡例で意味を確認して対応する表示記号を保存',

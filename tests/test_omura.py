@@ -85,7 +85,7 @@ def test_comments():
 
 def test_cli_validation():
     for args in [
-        ["collect-stadium", "--stadium", "1"],
+        ["collect-stadium", "--stadium", "15"],
         ["collect-stadium", "--page", "comments", "--race", "2"],
         ["backfill-stadium", "--start-date", "2026-11-02", "--end-date", "2026-11-01"],
     ]:
