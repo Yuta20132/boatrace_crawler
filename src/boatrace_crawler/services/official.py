@@ -24,6 +24,7 @@ from boatrace_crawler.parsers.gamagori import (
     parse_times,
 )
 from boatrace_crawler.parsers.hamanako import parse_exhibitions, parse_ratings
+from boatrace_crawler.parsers.karatsu import parse_karatsu
 from boatrace_crawler.parsers.mikuni import parse_mikuni
 from boatrace_crawler.parsers.official import parse_official
 from boatrace_crawler.parsers.omura import parse_comments, parse_race
@@ -135,6 +136,7 @@ def collect_official_page(
                         "ashiya_comments",
                         "tsu_comments",
                         "mikuni_comments",
+                        "karatsu_comments",
                         "gamagori_comments",
                         "gamagori_ratings",
                     )
@@ -216,6 +218,7 @@ def collect_official_page(
                         "tokoname_",
                         "tsu_",
                         "mikuni_",
+                        "karatsu_",
                         "amagasaki_",
                         "shimonoseki_",
                         "wakamatsu_",
@@ -226,6 +229,7 @@ def collect_official_page(
                         8: parse_tokoname,
                         9: parse_tsu,
                         10: parse_mikuni,
+                        23: parse_karatsu,
                         13: parse_amagasaki,
                         19: parse_shimonoseki,
                         20: parse_wakamatsu,
