@@ -587,7 +587,7 @@ def _stadium_jobs(
 ) -> None:
     if stadium == 3 and page == "ratings":
         page = "race"
-    if stadium in (14, 20) and page == "comments":
+    if stadium in (14, 16, 20) and page == "comments":
         page = "ratings"
     pages = STADIUM_PAGES.get(stadium)
     daily_pages = {4: ("ratings",), 7: ("ratings", "comments"), 24: ("comments",)}.get(
@@ -604,6 +604,14 @@ def _stadium_jobs(
             "場・期間・画面・R番号を確認してください（before は浜名湖・尼崎・鳴門、motor は常滑のみ）"
         )
     name = STADIUMS[stadium - 1]
+    if (
+        stadium == 16
+        and not metadata
+        and (backfill or first not in (today_jst(), today_jst() + timedelta(days=1)))
+    ):
+        raise typer.BadParameter(
+            "児島は当日・翌日の掲載分のみ取得できます。過去分は collect-stadium --metadata で再処理してください"
+        )
     if backfill and last >= today_jst():
         raise typer.BadParameter("過去取得はJST前日までです")
     if metadata and (page == "all" or (not daily_page and not race)):
@@ -676,7 +684,7 @@ def collect_stadium(
     page: StadiumPage = "all",
     metadata: Path | None = None,
 ) -> None:
-    """桐生・戸田・江戸川・平和島・多摩川・浜名湖・蒲郡・常滑・津・三国・びわこ・住之江・尼崎・鳴門・下関・若松・芦屋・唐津・大村の独自展示、機力評価、コメントを収集または再処理する。"""
+    """桐生・戸田・江戸川・平和島・多摩川・浜名湖・蒲郡・常滑・津・三国・びわこ・住之江・尼崎・鳴門・児島・下関・若松・芦屋・唐津・大村の独自展示、機力評価、コメントを収集または再処理する。"""
     day = _day(race_date)
     _stadium_jobs(day, day, stadium, race, page, metadata, False, False)
 

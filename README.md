@@ -564,3 +564,15 @@ python -m boatrace_crawler.cli backfill-stadium --stadium 14 --start-date 2026-1
 python -m boatrace_crawler.cli collect-equipment --stadium 14 --kind motor --start-date 2026-04-11
 python -m boatrace_crawler.cli collect-equipment --stadium 14 --kind boat --start-date 2026-04-11
 ```
+
+## 児島の独自展示・機力評価・選手コメント・機材交換（Phase 10）
+
+[専属記者予想](https://www.kojimaboat.jp/asp/kyogi/16/pc/syusso0101.htm)の出足・伸び足と選手コメントを同じ原文から保存します（ratings または comments）。[オリジナル展示](https://www.kojimaboat.jp/asp/kyogi/16/pc/st0201.htm)は一周・まわり足・直線の計測前は未掲載です。先に番組を取り込み、現在掲載中の開催日とRを指定します。URLが固定のため過去日の一括取得はできません。保存原文は元の開催日・R・画面と `--metadata` を指定して再処理できます。「明日」の表記は取得完了時のJST日付を基準に確認します。
+
+```sh
+python -m boatrace_crawler.cli collect-stadium --stadium 16 --date 2026-12-21 --race 1
+python -m boatrace_crawler.cli collect-equipment --stadium 16 --kind motor --start-date 2026-12-10
+python -m boatrace_crawler.cli collect-equipment --stadium 16 --kind boat --start-date 2026-11-16
+```
+
+モーターとボートの使用開始日は別々です。公式一覧に載った番号のみ登録します。

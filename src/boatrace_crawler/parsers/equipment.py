@@ -92,6 +92,8 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
     doc = BeautifulSoup(body.decode(), "lxml")
     if stadium == 12:
         return _suminoe_roster(doc, start, kind)
+    if stadium == 16:
+        return _kojima_roster(doc, start, kind)
     if stadium == 15:
         return _marugame_roster(doc, start, kind)
     if stadium == 7:
@@ -371,4 +373,37 @@ def _suminoe_roster(doc: BeautifulSoup, start: date, kind: Kind) -> list[int]:
         numbers.add(number)
     if not numbers:
         raise ValueError("住之江の機材一覧が空です")
+    return sorted(numbers)
+
+
+def _kojima_roster(doc: BeautifulSoup, start: date, kind: Kind) -> list[int]:
+    # 児島のモーターとボートは同じページ名で使用開始日が異なる。
+    label = "モーター" if kind == "motor" else "ボート"
+    dates = re.findall(
+        rf"◆{label}使用開始：(\d{{4}}/\d{{1,2}}/\d{{1,2}})", doc.get_text(strip=True)
+    )
+    tables = doc.select("table.data_list#data02")
+    if (
+        not doc.title
+        or doc.title.get_text(strip=True)
+        != "モーター＆ボート｜ボートレース児島オフィシャルウェブサイト"
+        or len(dates) != 1
+        or datetime.strptime(dates[0], "%Y/%m/%d").date() != start
+        or len(tables) != 1
+    ):
+        raise ValueError("児島の機材一覧・使用開始日が一致しません")
+    headers = tables[0].select("thead th")
+    if not headers or headers[0].get_text(strip=True) != label + "番号▼":
+        raise ValueError("児島の機材種別が一致しません")
+    numbers = set()
+    for row in tables[0].select("tbody tr"):
+        cells = row.find_all("td", recursive=False)
+        if len(cells) != len(headers) or "col1" not in cells[0].get("class", []):
+            raise ValueError("児島の機材番号欄が不正です")
+        number = int(cells[0].get_text(strip=True))
+        if not 1 <= number <= 65535 or number in numbers:
+            raise ValueError("児島の機材番号が範囲外または重複しています")
+        numbers.add(number)
+    if not numbers:
+        raise ValueError("児島の機材一覧が空です")
     return sorted(numbers)

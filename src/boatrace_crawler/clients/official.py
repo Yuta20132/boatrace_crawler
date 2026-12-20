@@ -57,6 +57,7 @@ STADIUM_PAGES = {
     12: {"comments": "suminoe_comments"},
     13: {key: f"amagasaki_{key}" for key in ("race", "comments", "ratings", "before")},
     14: {"race": "naruto_race", "ratings": "naruto_ratings", "before": "naruto_before"},
+    16: {"race": "kojima_race", "ratings": "kojima_ratings"},
     19: {key: f"shimonoseki_{key}" for key in ("race", "ratings", "comments")},
     20: {"race": "wakamatsu_race", "ratings": "wakamatsu_ratings"},
     21: {key: f"ashiya_{key}" for key in ("race", "ratings", "comments")},
@@ -102,6 +103,14 @@ def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
             "naruto_ratings": "",
         }[page]
         return f"https://www.n14.jp/modules/yosou/group-{group}.php?day={day:%Y%m%d}&race={race}{kind}&if=1"
+    if (
+        stadium == 16
+        and page in STADIUM_PAGES[16].values()
+        and race
+        and 1 <= race <= 12
+    ):
+        key = "st02" if page == "kojima_race" else "syusso01"
+        return f"https://www.kojimaboat.jp/asp/kyogi/16/pc/{key}{race:02d}.htm"
     if stadium == 11 and page == "biwako_race" and race and 1 <= race <= 12:
         return f"https://www.boatrace-biwako.jp/modules/yosou/cyokuzen.php?day={day:%Y%m%d}&race={race}&if=1&kind=2"
     if stadium == 4 and page == "heiwajima_ratings" and race is None:
@@ -184,6 +193,7 @@ def equipment_urls(
         13,
         14,
         15,
+        16,
         19,
         20,
         21,
@@ -203,6 +213,10 @@ def equipment_urls(
                 else "htmlmade/suminoe/01boat/boat02.htm"
             )
             return {f"suminoe_{kind}": f"https://www.boatrace-suminoe.jp/asp/{path}"}
+        if stadium == 16:
+            return {
+                f"kojima_{kind}": f"https://www.kojimaboat.jp/asp/htmlmade/kojima/{kind}/{kind}02.htm"
+            }
         if stadium == 15:
             return {
                 f"marugame_{kind}": f"https://www.marugameboat.jp/asp/htmlmade/marugame/{kind}/{kind}02.htm"
@@ -233,7 +247,7 @@ def equipment_urls(
         }
     if stadium != 24 or kind is not None:
         raise ValueError(
-            "江戸川・多摩川・浜名湖・蒲郡・常滑・津・三国・びわこ・住之江・尼崎・鳴門・丸亀・下関・若松・芦屋・唐津は --kind motor または boat を指定してください。大村は両方を一括取得します"
+            "江戸川・多摩川・浜名湖・蒲郡・常滑・津・三国・びわこ・住之江・尼崎・鳴門・丸亀・児島・下関・若松・芦屋・唐津は --kind motor または boat を指定してください。大村は両方を一括取得します"
         )
     base = "https://omurakyotei.jp"
     return {
