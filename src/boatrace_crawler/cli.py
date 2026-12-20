@@ -582,12 +582,13 @@ def _stadium_jobs(
     if stadium == 20 and page == "comments":
         page = "ratings"
     pages = STADIUM_PAGES.get(stadium)
-    daily_comments = stadium == 24 and page == "comments"
+    daily_pages = {7: ("ratings", "comments"), 24: ("comments",)}.get(stadium, ())
+    daily_page = page in daily_pages
     if (
         not pages
         or first > last
         or (page != "all" and page not in pages)
-        or (race and daily_comments)
+        or (race and daily_page)
     ):
         raise typer.BadParameter(
             "場・期間・画面・R番号を確認してください（before は浜名湖・尼崎、motor は常滑のみ）"
@@ -595,7 +596,7 @@ def _stadium_jobs(
     name = STADIUMS[stadium - 1]
     if backfill and last >= today_jst():
         raise typer.BadParameter("過去取得はJST前日までです")
-    if metadata and (page == "all" or (not daily_comments and not race)):
+    if metadata and (page == "all" or (not daily_page and not race)):
         raise typer.BadParameter("原文は単一画面で指定してください")
     engine = make_engine(DatabaseSettings())
     failed = False
@@ -609,7 +610,7 @@ def _stadium_jobs(
             for offset in range((last - first).days + 1):
                 day = first + timedelta(days=offset)
                 numbers = [race]
-                if backfill or (not race and not daily_comments):
+                if backfill or (not race and not daily_page):
                     with sessions() as session:
                         numbers = [r.race for r in targets(session, day, stadium, race)]
                     if not numbers:
@@ -621,10 +622,11 @@ def _stadium_jobs(
                     (source, n)
                     for n in numbers
                     for key, source in pages.items()
-                    if page in ("all", key) and source != "omura_comments"
+                    if page in ("all", key) and key not in daily_pages
                 ]
-                if stadium == 24 and page != "race":
-                    jobs.append(("omura_comments", None))
+                jobs.extend(
+                    (pages[key], None) for key in daily_pages if page in ("all", key)
+                )
                 for source, n in jobs:
                     label = (
                         f"{day} {name} {n}R {source}" if n else f"{day} {name} {source}"
@@ -664,7 +666,7 @@ def collect_stadium(
     page: StadiumPage = "all",
     metadata: Path | None = None,
 ) -> None:
-    """浜名湖・常滑・尼崎・下関・若松・芦屋・大村の独自展示、機力評価、コメントを収集または再処理する。"""
+    """浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋・大村の独自展示、機力評価、コメントを収集または再処理する。"""
     day = _day(race_date)
     _stadium_jobs(day, day, stadium, race, page, metadata, False, False)
 
@@ -678,7 +680,7 @@ def backfill_stadium(
     page: StadiumPage = "all",
     force: ForceOption = False,
 ) -> None:
-    """登録済みの浜名湖・常滑・尼崎・下関・若松・芦屋・大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
+    """登録済みの浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋・大村開催日を対象に成功済みの画面を除いて過去分を収集する。"""
     _stadium_jobs(
         _day(start_date), _day(end_date), stadium, race, page, None, True, force
     )
@@ -691,21 +693,23 @@ def collect_equipment(
     metadata: Annotated[
         list[Path] | None,
         typer.Option(
-            help="浜名湖・常滑・尼崎・下関・若松・芦屋は1件、大村は展望・モーター・ボートの順に3件"
+            help="浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋は1件、大村は展望・モーター・ボートの順に3件"
         ),
     ] = None,
     kind: Annotated[
         str | None,
-        typer.Option(help="浜名湖・常滑・尼崎・下関・若松・芦屋のみ motor / boat"),
+        typer.Option(
+            help="浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋のみ motor / boat"
+        ),
     ] = None,
 ) -> None:
-    """浜名湖・常滑・尼崎・下関・若松・芦屋・大村の公式資料から機材の使用世代を登録する。"""
+    """浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋・大村の公式資料から機材の使用世代を登録する。"""
     if not (
-        (stadium in (6, 8, 13, 19, 20, 21) and kind in ("motor", "boat"))
+        (stadium in (6, 7, 8, 13, 19, 20, 21) and kind in ("motor", "boat"))
         or (stadium == 24 and kind is None)
     ):
         raise typer.BadParameter(
-            "浜名湖・常滑・尼崎・下関・若松・芦屋は --kind motor または boat を指定、大村は種類指定なしです"
+            "浜名湖・蒲郡・常滑・尼崎・下関・若松・芦屋は --kind motor または boat を指定、大村は種類指定なしです"
         )
     name = STADIUMS[stadium - 1]
     day = _day(start_date)

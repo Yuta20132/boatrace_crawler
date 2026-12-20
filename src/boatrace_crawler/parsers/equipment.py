@@ -90,6 +90,8 @@ def parse_site_roster(body: bytes, start: date, kind: Kind, stadium: int) -> lis
     from urllib.parse import parse_qs, urlsplit
 
     doc = BeautifulSoup(body.decode(), "lxml")
+    if stadium == 7:
+        return _gamagori_roster(doc, start, kind)
     label, title = {
         "motor": ("モーター", "モーターランキング"),
         "boat": ("ボート", "ボートデータ"),
@@ -160,3 +162,43 @@ def check_wakamatsu_motor(url: str, number: int) -> None:
         f"https://info.wmb.jp/pc/motor.php?no={number:02d}",
     ):
         raise ValueError("若松のモーター履歴リンク不一致")
+
+
+def _gamagori_roster(doc: BeautifulSoup, start: date, kind: Kind) -> list[int]:
+    # 履歴の集計開始日だけでは交換を断定できないため、公式出走表で確認した世代に限定する。
+    dates = doc.select("p.syukei")
+    tables = doc.select("table.ta_rank")
+    if (
+        not doc.title
+        or doc.title.get_text(strip=True)
+        != "モーター・ボート履歴｜BOAT RACE蒲郡オフィシャルサイト"
+        or len(dates) != 1
+        or len(tables) != 1
+    ):
+        raise ValueError("蒲郡の機材履歴ではありません")
+    if start != date(2026, 8, 11) or not "".join(
+        dates[0].get_text().split()
+    ).startswith("データ集計：2026/8/11～"):
+        raise ValueError("蒲郡の使用開始日が未確認または不一致です")
+    rows = tables[0].select("tr")
+    if len(rows) < 3 or [th.get_text(strip=True) for th in rows[0].select("th")][
+        :2
+    ] != ["順位", "No."]:
+        raise ValueError("蒲郡の機材番号表が不正です")
+    numbers = set()
+    for row in rows[2:]:
+        links = row.select("td.NO a[href]")
+        if len(links) != 1:
+            raise ValueError("蒲郡の機材番号リンクが不正です")
+        number = int(links[0].get_text(strip=True))
+        if (
+            not 1 <= number <= 999
+            or number in numbers
+            or not re.search(
+                rf"/{kind}_result/{kind}_result[0-9]{{8}}07{number:03d}\.htm\?type=1$",
+                links[0]["href"],
+            )
+        ):
+            raise ValueError("蒲郡の機材番号が重複または履歴と不一致です")
+        numbers.add(number)
+    return sorted(numbers)

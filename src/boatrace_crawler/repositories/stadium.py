@@ -5,9 +5,49 @@ from sqlalchemy import MetaData, Table, text
 from sqlalchemy.orm import Session
 
 from boatrace_crawler.parsers.exhibition import Exhibition
+from boatrace_crawler.parsers.gamagori import MotorMarks
 from boatrace_crawler.parsers.omura import Comment, Rating
 from boatrace_crawler.parsers.stadium import BeforeRating
 from boatrace_crawler.repositories.daily import _latest
+
+
+def _programs(session: Session, rid: int) -> dict[int, tuple[int, int | None]]:
+    programs = session.execute(
+        text("""
+        SELECT p.entry_number,p.racer_number,p.motor_number FROM entry_programs p
+        JOIN source_fetches f ON f.id=p.fetch_id
+        WHERE p.race_id=:rid AND f.available_at_utc IS NOT NULL
+        ORDER BY f.fetched_at_utc DESC,f.id DESC
+    """),
+        dict(rid=rid),
+    )
+    expected = {}
+    for lane, racer, motor in programs:
+        expected.setdefault(lane, (racer, motor))
+    return expected
+
+
+def save_gamagori_marks(
+    session: Session, day: date, fid: int, marks: dict[int, MotorMarks]
+) -> bool:
+    # 配信単位は日別。番組の各枠の最新機番に対応する評価だけを同じ取得IDで保存する。
+    races = session.scalars(
+        text("SELECT id FROM races WHERE stadium_number=7 AND race_date=:day"),
+        dict(day=day),
+    ).all()
+    if not races:
+        raise ValueError("先に蒲郡の番組を取り込んでください")
+    found = False
+    for rid in races:
+        ratings = [
+            Rating(lane, racer, motor, *marks[motor])
+            for lane, (racer, motor) in _programs(session, rid).items()
+            if motor in marks
+        ]
+        if ratings:
+            _save_changes(session, rid, "gamagori_ratings", fid, ratings, [])
+            found = True
+    return found
 
 
 def save_race(
@@ -29,18 +69,7 @@ def save_race(
     )
     if rid is None:
         raise ValueError("先に対象場の番組を取り込んでください")
-    programs = session.execute(
-        text("""
-        SELECT p.entry_number,p.racer_number,p.motor_number FROM entry_programs p
-        JOIN source_fetches f ON f.id=p.fetch_id
-        WHERE p.race_id=:rid AND f.available_at_utc IS NOT NULL
-        ORDER BY f.fetched_at_utc DESC,f.id DESC
-    """),
-        dict(rid=rid),
-    )
-    expected = {}
-    for lane, racer, motor in programs:
-        expected.setdefault(lane, (racer, motor))
+    expected = _programs(session, rid)
     for row in exhibitions:
         if (
             row.racer_number is not None
@@ -49,7 +78,7 @@ def save_race(
             raise ValueError("番組と独自展示の登録番号が一致しません")
     for rating in ratings:
         racer, motor = expected.get(rating.entry_number, (None, None))
-        if stadium in (6, 8, 13, 19, 20, 21) and (
+        if stadium in (6, 7, 8, 13, 19, 20, 21) and (
             racer != rating.racer_number
             or (isinstance(rating, Rating) and motor != rating.motor_number)
         ):
@@ -68,6 +97,17 @@ def save_race(
             ):
                 raise ValueError("番組とコメントの登録番号が一致しません")
         save_comments(session, day, fid, comments, stadium=stadium, race_id=rid)
+    _save_changes(session, rid, source, fid, ratings, exhibitions)
+
+
+def _save_changes(
+    session: Session,
+    rid: int,
+    source: str,
+    fid: int,
+    ratings: list[Rating | BeforeRating],
+    exhibitions: list[Exhibition],
+) -> None:
     for name, items in [
         ("entry_motor_ratings", ratings),
         ("original_exhibitions", exhibitions),
