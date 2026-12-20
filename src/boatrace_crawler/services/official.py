@@ -18,6 +18,7 @@ from boatrace_crawler.clients.official import (
 from boatrace_crawler.clients.tide import DATUM, TideKind, tide_url
 from boatrace_crawler.parsers.amagasaki import parse_amagasaki
 from boatrace_crawler.parsers.ashiya import parse_ashiya
+from boatrace_crawler.parsers.biwako import parse_biwako
 from boatrace_crawler.parsers.edogawa import parse_edogawa
 from boatrace_crawler.parsers.gamagori import (
     parse_daily_comments,
@@ -59,6 +60,12 @@ from boatrace_crawler.storage.raw_storage import (
     save_raw,
     write_metadata,
 )
+
+EXHIBITION_PARSERS = {
+    "tamagawa_race": parse_tamagawa,
+    "gamagori_race": parse_times,
+    "biwako_race": parse_biwako,
+}
 
 
 def unclassified(
@@ -230,12 +237,8 @@ def collect_official_page(
                     if not exhibitions:
                         status = "no_event"
                         print(f"{day} 戸田{race}R 展示未掲載")
-                elif page in ("gamagori_race", "tamagawa_race"):
-                    parse = {
-                        "gamagori_race": parse_times,
-                        "tamagawa_race": parse_tamagawa,
-                    }[page]
-                    exhibitions = parse(body, day, race)
+                elif page in EXHIBITION_PARSERS:
+                    exhibitions = EXHIBITION_PARSERS[page](body, day, race)
                     save_race(session, day, stadium, page, race, fid, [], exhibitions)
                     if not exhibitions:
                         status = "no_event"

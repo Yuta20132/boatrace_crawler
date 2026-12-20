@@ -53,6 +53,7 @@ STADIUM_PAGES = {
     },
     9: {key: f"tsu_{key}" for key in ("race", "ratings", "comments")},
     10: {"race": "mikuni_race", "comments": "mikuni_comments"},
+    11: {"race": "biwako_race"},
     13: {key: f"amagasaki_{key}" for key in ("race", "comments", "ratings", "before")},
     19: {key: f"shimonoseki_{key}" for key in ("race", "ratings", "comments")},
     20: {"race": "wakamatsu_race", "ratings": "wakamatsu_ratings"},
@@ -82,6 +83,8 @@ def _site_origin(site: str) -> str:
 def stadium_url(day: date, stadium: int, race: int | None, page: str) -> str:
     if stadium == 5 and page == "tamagawa_race" and race and 1 <= race <= 12:
         return f"https://www.boatrace-tamagawa.com/modules/yosou/oriten.php?day={day:%Y%m%d}&race={race}&if=1"
+    if stadium == 11 and page == "biwako_race" and race and 1 <= race <= 12:
+        return f"https://www.boatrace-biwako.jp/modules/yosou/cyokuzen.php?day={day:%Y%m%d}&race={race}&if=1&kind=2"
     if stadium == 4 and page == "heiwajima_ratings" and race is None:
         return HEIWAJIMA_MARKS
     if stadium == 1 and page in STADIUM_PAGES[1].values() and race and 1 <= race <= 12:
@@ -149,7 +152,7 @@ def equipment_urls(
             "heiwajima_notice": HEIWAJIMA + "/00news/00news.htm",
             "heiwajima_motor": HEIWAJIMA_MARKS,
         }
-    if stadium in (3, 5, 6, 7, 8, 9, 10, 13, 15, 19, 20, 21, 23) and kind in (
+    if stadium in (3, 5, 6, 7, 8, 9, 10, 11, 13, 15, 19, 20, 21, 23) and kind in (
         "motor",
         "boat",
     ):
@@ -171,6 +174,7 @@ def equipment_urls(
             8: "tokoname",
             9: "tsu",
             10: "mikuni",
+            11: "biwako",
             13: "amagasaki",
             19: "shimonoseki",
             20: "wakamatsu",
@@ -178,14 +182,14 @@ def equipment_urls(
             23: "karatsu",
         }[stadium]
         base = f"{_site_origin(site)}/modules/datafile/"
-        if stadium == 9 and kind == "motor":
-            return {"tsu_motor": base + "?page=index_motorrank"}
+        if stadium in (9, 11) and kind == "motor":
+            return {f"{site}_motor": base + "?page=index_motorrank"}
         return {
             f"{site}_{kind}": base if kind == "motor" else base + "?page=index_boat"
         }
     if stadium != 24 or kind is not None:
         raise ValueError(
-            "江戸川・多摩川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津は --kind motor または boat を指定してください。大村は両方を一括取得します"
+            "江戸川・多摩川・浜名湖・蒲郡・常滑・津・三国・びわこ・尼崎・丸亀・下関・若松・芦屋・唐津は --kind motor または boat を指定してください。大村は両方を一括取得します"
         )
     base = "https://omurakyotei.jp"
     return {
