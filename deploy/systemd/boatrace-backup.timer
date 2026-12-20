@@ -1,0 +1,10 @@
+[Unit]
+Description=03:00 JST database backup
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Asia/Tokyo
+Persistent=true
+Unit=boatrace-job@backup.service
+
+[Install]
+WantedBy=timers.target

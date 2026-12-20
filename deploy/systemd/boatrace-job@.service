@@ -1,0 +1,10 @@
+[Unit]
+Description=Boatrace crawler job %i
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=__REPO_ROOT__
+ExecStart=__REPO_ROOT__/scripts/run-scheduled-job.sh %i
+Nice=10

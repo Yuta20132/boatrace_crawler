@@ -1,0 +1,10 @@
+[Unit]
+Description=Every minute 06:00-23:59 JST odds and exhibitions
+
+[Timer]
+OnCalendar=*-*-* 06..23:*:00 Asia/Tokyo
+Persistent=false
+Unit=boatrace-job@realtime.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=Boatrace crawler resume daily data after boot
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=__REPO_ROOT__
+ExecStart=__REPO_ROOT__/scripts/run-scheduled-job.sh resume
+
+[Install]
+WantedBy=multi-user.target
