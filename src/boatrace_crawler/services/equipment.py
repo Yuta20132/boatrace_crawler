@@ -16,6 +16,7 @@ from boatrace_crawler.parsers.equipment_report import (
     EquipmentReport,
     parse_kiryu_report,
 )
+from boatrace_crawler.parsers.heiwajima import motor_roster
 from boatrace_crawler.parsers.toda import parse_toda_report
 from boatrace_crawler.repositories.attempts import finish
 from boatrace_crawler.repositories.attempts import start as start_attempt
@@ -46,9 +47,7 @@ def collect_equipment(
     urls = equipment_urls(start, stadium, kind)
     if metadata and len(metadata) != len(urls):
         raise ValueError(
-            "江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津の原文は指定機材の1件です"
-            if stadium in (3, 6, 7, 8, 9, 10, 13, 15, 19, 20, 21, 23)
-            else "原文は展望・モーター・ボートの順に3件指定してください"
+            f"原文は {', '.join(urls)} の順に{len(urls)}件指定してください"
         )
     ids = {}
     attempts = {}
@@ -78,11 +77,17 @@ def collect_equipment(
                     write_metadata(root, raw)
                 ids[source] = register_fetch(sessions, raw)
                 bodies[source] = read_raw(root, raw)
-            if (
-                stadium in (3, 6, 7, 8, 9, 10, 13, 15, 19, 20, 21, 23)
-                and kind is not None
-            ):
-                # 江戸川・浜名湖・蒲郡・常滑・津・三国・尼崎・丸亀・下関・若松・芦屋・唐津は機材別に使用開始日と現行番号が同じ資料に掲載される。
+            if stadium == 4:
+                notice = "heiwajima_notice"
+                source = "heiwajima_motor"
+                rosters = {
+                    "motor": (
+                        source,
+                        motor_roster(bodies[notice], bodies[source], start),
+                    )
+                }
+            elif kind is not None:
+                # 使用開始日と機材番号が同じ資料に掲載されている。
                 notice = next(iter(urls))
                 rosters = {
                     kind: (

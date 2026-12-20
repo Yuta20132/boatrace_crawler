@@ -25,6 +25,7 @@ from boatrace_crawler.parsers.gamagori import (
     parse_times,
 )
 from boatrace_crawler.parsers.hamanako import parse_exhibitions, parse_ratings
+from boatrace_crawler.parsers.heiwajima import parse_heiwajima
 from boatrace_crawler.parsers.karatsu import parse_karatsu
 from boatrace_crawler.parsers.kiryu import parse_kiryu
 from boatrace_crawler.parsers.mikuni import parse_mikuni
@@ -45,6 +46,7 @@ from boatrace_crawler.repositories.official import save_official, save_period
 from boatrace_crawler.repositories.stadium import (
     save_comments,
     save_gamagori_marks,
+    save_heiwajima_marks,
     save_race,
 )
 from boatrace_crawler.services.import_daily import check_day
@@ -231,6 +233,11 @@ def collect_official_page(
                     exhibitions = parse_times(body, day, race)
                     save_race(session, day, stadium, page, race, fid, [], exhibitions)
                     if not exhibitions:
+                        status = "no_event"
+                elif page == "heiwajima_ratings":
+                    if not save_heiwajima_marks(
+                        session, day, fid, parse_heiwajima(body)
+                    ):
                         status = "no_event"
                 elif page == "gamagori_ratings":
                     if not save_gamagori_marks(
