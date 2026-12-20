@@ -520,3 +520,14 @@ docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boa
 ```
 
 [新モーターの告知](https://www.heiwajima.gr.jp/00news/00news.htm)と評価表の集計開始日を照合し、当節掲載の44基を確認しました。ボートは交換日未確認です。URLは現行節固定なので、画面更新後は同じコマンドに `--metadata` を付けて当時の原文を指定します。機材の場合は告知、評価表の順で2件指定します。
+
+## 多摩川の独自展示・機材交換（Phase 10）
+
+[公式のオリジナル展示](https://www.boatrace-tamagawa.com/modules/yosou/oriten.php?day=20261218&race=1&if=1)を番組取り込み後に取得します。本文に開催日がないため日付は取得URL、Rは選択中のタブで確認します。 枠と登録番号を番組と照合し、一周・まわり足・直線を秒で保存します。記者予想は機力評価や選手発言に含めません。機材は公式一覧の使用開始日と指定日が一致するときに登録します。
+
+```bash
+python -m boatrace_crawler.cli collect-stadium --stadium 5 --date 2026-12-18 --race 1
+python -m boatrace_crawler.cli backfill-stadium --stadium 5 --start-date 2026-12-18 --end-date 2026-12-18
+python -m boatrace_crawler.cli collect-equipment --stadium 5 --kind motor --start-date 2026-04-18
+python -m boatrace_crawler.cli collect-equipment --stadium 5 --kind boat --start-date 2026-04-18
+```

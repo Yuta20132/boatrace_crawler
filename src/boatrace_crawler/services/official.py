@@ -34,6 +34,7 @@ from boatrace_crawler.parsers.omura import parse_comments, parse_race
 from boatrace_crawler.parsers.open_api.models import JST
 from boatrace_crawler.parsers.period import parse_period
 from boatrace_crawler.parsers.shimonoseki import parse_shimonoseki
+from boatrace_crawler.parsers.tamagawa import parse_tamagawa
 from boatrace_crawler.parsers.tide import hourly_tides
 from boatrace_crawler.parsers.toda import parse_toda
 from boatrace_crawler.parsers.tokoname import parse_tokoname
@@ -229,8 +230,12 @@ def collect_official_page(
                     if not exhibitions:
                         status = "no_event"
                         print(f"{day} 戸田{race}R 展示未掲載")
-                elif page == "gamagori_race":
-                    exhibitions = parse_times(body, day, race)
+                elif page in ("gamagori_race", "tamagawa_race"):
+                    parse = {
+                        "gamagori_race": parse_times,
+                        "tamagawa_race": parse_tamagawa,
+                    }[page]
+                    exhibitions = parse(body, day, race)
                     save_race(session, day, stadium, page, race, fid, [], exhibitions)
                     if not exhibitions:
                         status = "no_event"

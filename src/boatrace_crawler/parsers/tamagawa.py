@@ -1,0 +1,49 @@
+import re
+from datetime import date
+
+from bs4 import BeautifulSoup
+
+from boatrace_crawler.parsers.exhibition import Exhibition, cell_value, decimal_value
+from boatrace_crawler.parsers.stadium import racer_number
+
+
+def parse_tamagawa(body: bytes, day: date, race: int) -> list[Exhibition]:
+    # 開催日は取得URLで照合する。R番号は親画面用のタブにのみ載る。
+    html = body.decode("utf-8")
+    doc = BeautifulSoup(html, "html.parser")
+    if not doc.title or doc.title.get_text(strip=True) != "BOAT RACE 多摩川":
+        raise ValueError("多摩川のページではありません")
+    tables = doc.select("table.par-table01.normal")
+    if not doc.table and "次節開催までしばらくお待ちください" in doc.get_text():
+        return []
+    selected = re.findall(
+        r'<li class="js-race-num com-tab-list [^"]*\bcurrent" race="(\d+)"',
+        html.replace(r"\"", '"'),
+    )
+    if (
+        selected != [str(race)]
+        or len(tables) != 1
+        or [th.get_text(strip=True) for th in tables[0].select("thead th")]
+        != "枠 級別/登録番号選手名支部/出身地/年齢 体重 調整 チルト 展示 オリジナル展示データ 一周 まわり足 直線".split()
+    ):
+        raise ValueError("多摩川のR番号・独自展示表が不正です")
+    result = []
+    for row in tables[0].select("tbody tr"):
+        cells = row.find_all("td", recursive=False)
+        if len(cells) != 9 or "waku" not in cells[0].get("class", []):
+            raise ValueError("多摩川の展示行が不正です")
+        lane = int(cells[0].get_text(strip=True))
+        racer = racer_number(cells[1])
+        profile = cells[1].select_one(".com-rname a[href]")
+        if not profile or not profile["href"].endswith(f"?toban={racer}"):
+            raise ValueError("多摩川の登録番号が一致しません")
+        result.append(
+            Exhibition(
+                lane,
+                *(decimal_value(cell_value(c)) for c in cells[6:9]),
+                racer_number=racer,
+            )
+        )
+    if sorted(x.entry_number for x in result) != list(range(1, 7)):
+        raise ValueError("多摩川の枠番が不正です")
+    return result

@@ -1,0 +1,87 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from boatrace_crawler.clients.official import equipment_urls, stadium_url
+from boatrace_crawler.parsers.equipment import parse_site_roster
+from boatrace_crawler.parsers.tamagawa import parse_tamagawa
+
+DAY = date(2026, 12, 18)
+BASE = "https://www.boatrace-tamagawa.com/modules/"
+TITLE = "<title>BOAT RACE 多摩川</title>"
+
+
+def page() -> str:
+    heads = "枠 級別/登録番号選手名支部/出身地/年齢 体重 調整 チルト 展示 オリジナル展示データ 一周 まわり足 直線"
+    rows = "".join(
+        f"""<tr><td class="waku">{i}</td>
+        <td><span class="com-toban">B1/433{i}</span><span class="com-rname"><a href="?toban=433{i}"></a></span></td>
+        <td></td><td></td><td></td><td>6.72</td><td>36.57</td><td>-</td><td>0</td></tr>"""
+        for i in range(6, 0, -1)
+    )
+    return (
+        TITLE
+        + r'<script>html("<li class=\"js-race-num com-tab-list done current\" race=\"1\"></li>")</script>'
+        + '<table class="par-table01 normal"><thead>'
+        + "".join(f"<th>{h}</th>" for h in heads.split())
+        + f"</thead><tbody>{rows}</tbody></table>"
+    )
+
+
+def test_times():
+    assert (
+        stadium_url(DAY, 5, 1, "tamagawa_race")
+        == BASE + "yosou/oriten.php?day=20261218&race=1&if=1"
+    )
+    first = parse_tamagawa(page().encode(), DAY, 1)[0]
+    assert (first.entry_number, first.racer_number) == (6, 4336)
+    assert (first.lap_time_sec, first.turn_time_sec, first.straight_time_sec) == (
+        Decimal("36.57"),
+        None,
+        0,
+    )
+    assert (
+        parse_tamagawa(
+            (TITLE + "<p>次節開催までしばらくお待ちください</p>").encode(), DAY, 1
+        )
+        == []
+    )
+    with pytest.raises(ValueError):
+        parse_tamagawa(page().encode(), DAY, 2)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("多摩川", "津"),
+        ("一周", "半周"),
+        (">6<", ">5<"),
+        ("?toban=4336", "?toban=4335"),
+        ("36.57", "?"),
+    ],
+)
+def test_invalid(old, new):
+    with pytest.raises(ValueError):
+        parse_tamagawa(page().replace(old, new).encode(), DAY, 1)
+
+
+@pytest.mark.parametrize("kind", ["motor", "boat"])
+def test_roster(kind):
+    start = date(2026, 4, 18)
+    motor = kind == "motor"
+    label = "モーター" if motor else "ボート"
+    assert equipment_urls(start, 5, kind) == {
+        f"tamagawa_{kind}": BASE + "datafile/" + ("" if motor else "?page=index_boat")
+    }
+    cell = (
+        '<td><a href="?page=index_motor_hist&motor_no=61">61</a></td>'
+        if motor
+        else '<td class="boat_no">61</td>'
+    )
+    body = f"""<title>ボートレース多摩川 Official Site - {label}データ</title>
+    現{label}の使用開始 : 2026年04月18日
+    <table class="par-table01 normal"><thead><th>{label}番号</th></thead><tbody><tr>{cell}</tr></tbody></table>""".encode()
+    assert parse_site_roster(body, start, kind, 5) == [61]
+    with pytest.raises(ValueError):
+        parse_site_roster(body, DAY, kind, 5)
