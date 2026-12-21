@@ -524,7 +524,7 @@ DB_NAME=boatrace_phase7_test BOATRACE_TEST_MYSQL=1 uv run pytest tests/test_omur
 
 ## 桐生の独自展示・モーター素性・機材資料（Phase 10）
 
-2026-12-20に12月1日・2日のスマホ版を確認しました。[直前情報](https://www.kiryu-kyotei.com/sp/ajax/ajax_cyokuzen.php?day=20261202&race=1)は半周・まわり足・直線（秒）を保存します。一周はNULLです。[出走表](https://www.kiryu-kyotei.com/sp/ajax/ajax_syussou.php?day=20261202&race=1)は節ごとのモーター素性（◎○△）を保存します。初おろしの節は素性が未掲載です。日付とRはURL、枠と登録番号は取り込み済み番組と照合し、素性は機番も照合します。記者コメントは選手発言から除外します。
+2026-12-20に12月1日・2日のスマホ版を確認しました。[直前情報](https://www.kiryu-kyotei.com/sp/ajax/ajax_cyokuzen.php?day=20261202&race=1)は半周・まわり足・直線（秒）を保存します。一周はNULLです。[出走表](https://www.kiryu-kyotei.com/sp/ajax/ajax_syussou.php?day=20261202&race=1)は節ごとのモーター素性（◎○△）を保存します。初おろしの節は素性が未掲載で、画像なしの `－` も未掲載とします。欠場で機番が空の艇は評価を保存しません。日付とRはURL、枠と登録番号は取り込み済み番組と照合し、素性は機番も照合します。記者コメントは選手発言から除外します。
 
 ```sh
 docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 01 --date 2026-12-02 --race 1
@@ -560,7 +560,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-equipm
 
 既存DBで江戸川の機力・展示評価を取り込む前に [008_edogawa.sql](schema/migrations/008_edogawa.sql) を一度適用してください。`original_exhibitions.exhibition_rating_mark` は表示記号用で、既存行はNULLです。
 
-2026-12-20に[公式スマホ版の出走表](https://www.boatrace-edogawa.com/sp/index.php?day=20261218&page=yosou-syussou&race=1)と[出走表・直前情報の共通データ](https://www.boatrace-edogawa.com/sp/ajax/ajax_syussou.php?day=20261218&race=1)を確認しました。出足・伸足と展示評価（◎○△×）を1回の取得で保存します。`--page race` と `--page ratings` は同じ取得元です。展示評価は枠で照合し、独自の計測秒数は未確認です。波巧拙と記者予想は機力評価・選手発言から除外します。
+2026-12-20に[公式スマホ版の出走表](https://www.boatrace-edogawa.com/sp/index.php?day=20261218&page=yosou-syussou&race=1)と[出走表・直前情報の共通データ](https://www.boatrace-edogawa.com/sp/ajax/ajax_syussou.php?day=20261218&race=1)を確認しました。出足・伸足と展示評価（◎○△×）を1回の取得で保存します。`--page race` と `--page ratings` は同じ取得元です。展示評価は枠で照合し、独自の計測秒数は未確認です。欠場で `.item-pinfo` と機番が無い艇は枠と登録番号を残し、機番は作らず評価を保存しません。波巧拙と記者予想は機力評価・選手発言から除外します。
 
 ```sh
 docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 03 --date 2026-12-18 --race 1
@@ -582,7 +582,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipm
 
 ## 多摩川の独自展示・機材交換（Phase 10）
 
-[公式のオリジナル展示](https://www.boatrace-tamagawa.com/modules/yosou/oriten.php?day=20261218&race=1&if=1)を番組取り込み後に取得します。本文に開催日がないため日付は取得URL、Rは選択中のタブで確認します。 枠と登録番号を番組と照合し、一周・まわり足・直線を秒で保存します。記者予想は機力評価や選手発言に含めません。機材は公式一覧の使用開始日と指定日が一致するときに登録します。
+[公式のオリジナル展示](https://www.boatrace-tamagawa.com/modules/yosou/oriten.php?day=20261218&race=1&if=1)を番組取り込み後に取得します。本文に開催日がないため日付は取得URL、Rは選択中のタブで確認します。 枠と登録番号を番組と照合し、一周・まわり足・直線を秒で保存します。一周の `--.--` は未計測としてNULLにし、まわり足・直線の数値は残します。記者予想は機力評価や選手発言に含めません。機材は公式一覧の使用開始日と指定日が一致するときに登録します。
 
 ```bash
 python -m boatrace_crawler.cli collect-stadium --stadium 5 --date 2026-12-18 --race 1

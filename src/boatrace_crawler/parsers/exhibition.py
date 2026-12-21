@@ -22,7 +22,12 @@ def cell_value(cell: Tag) -> str | None:
     value = cell.get_text(strip=True)
     if cell.img:
         raise ValueError("未確認の画像表記です")
-    return None if value in ("", "-", "--", "―", "欠場", "未計測") else value
+    # 全角ハイフンは未掲載、`--.--` は未計測の一周表示。数値0とは区別する。
+    return (
+        None
+        if value in ("", "-", "--", "--.--", "―", "－", "欠場", "未計測")
+        else value
+    )
 
 
 def decimal_value(value: str | None) -> Decimal | None:

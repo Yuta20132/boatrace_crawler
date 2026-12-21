@@ -119,6 +119,11 @@ def parse_kiryu(
     )
     ratings = []
     for lane, cells in rows.items():
+        # 欠場艇は番組と素性の機番が空。機番は作らず、その枠の評価だけを除く。
+        if "欠場" in programs[lane][1].get_text() and not cells[1].get_text(strip=True):
+            if programs[lane][6].get_text(strip=True):
+                raise ValueError("桐生の機番・登録番号が一致しません")
+            continue
         motor = int(cells[1].get_text(strip=True))
         link = cells[1].select_one("a[data-motornum]")
         number = programs[lane][1].select_one(".toban-fsize")

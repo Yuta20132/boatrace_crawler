@@ -75,6 +75,23 @@ def test_invalid(a, b):
         parse_edogawa(html().replace(a, b).encode(), DAY, 1)
 
 
+def test_withdrawn_missing_motor():
+    missed = html().replace(
+        """<tr><td>1</td><td><a href='season?toban=4001'>選手</a><span class='item-pinfo'>4001/東京/40</span></td>
+        <td><a href='./index.php?page=raceinfo-motor_detail&no=51&day=20261218&race=1'>51</a></td>""",
+        """<tr><td>1</td><td><a href='season?toban=4001'>選手</a>登番/欠場</td>
+        <td></td>""",
+        1,
+    )
+    ratings, times = parse_edogawa(missed.encode(), DAY, 1)
+    assert [r.entry_number for r in ratings] == [2, 3, 4, 5, 6]
+    assert all(r.motor_number == 50 + r.entry_number for r in ratings)
+    assert sorted((t.entry_number, t.racer_number) for t in times) == [
+        (n, 4000 + n) for n in range(1, 7)
+    ]
+    assert all(r.motor_number for r in ratings)
+
+
 @pytest.mark.parametrize("kind,label", [("motor", "モーター"), ("boat", "ボート")])
 def test_equipment(kind, label):
     day = date(2026, 5, 11)

@@ -155,3 +155,79 @@ def test_race(page, group):
     for a, b in invalid + [("4001", "4002"), ("im_color1", "im_color2")]:
         with pytest.raises(ValueError):
             parse_kiryu(doc.replace(a, b).encode(), DAY, 1, source)
+
+
+def ratings_page(day, withdrawn=(), unpublished=False):
+    programs = motors = ""
+    blank = "<td></td>"
+    shown = day.strftime("%Y/%m/%d")
+    for n in range(1, 7):
+        missed = n in withdrawn
+        programs += (
+            lane(n)
+            + (name(n).replace("</td>", "欠場</td>") if missed else name(n))
+            + blank * 4
+            + (blank if missed else f"<td>5{n}</td>")
+            + blank
+            + "</tr><tr>"
+            + blank * 3
+            + "</tr>"
+        )
+        mark = (
+            "－"
+            if unpublished or missed
+            else ("<img src='/sp/page/yosou/images/icon_circle.png'>")
+        )
+        motor = "<td></td>" if missed else f"<td><a data-motornum='5{n}'>5{n}</a></td>"
+        motors += (
+            lane(n)
+            + motor
+            + f"<td>{mark}</td><td>記者コメント</td>"
+            + f"<td><p class='item-date'>{shown}</p></td></tr>"
+        )
+    return table(
+        "racer",
+        "艇番 登録番号/選手名級別/支部/出身地/年齢 FL 平均ST 全国 当地 モーター 早見 勝率２連対率 番号２連対率",
+        programs,
+    ) + table("motor_sujou", "艇番 No モーター素性 記者コメント 履歴", motors)
+
+
+def test_unpublished_mark():
+    ratings, times, comments = parse_kiryu(
+        ratings_page(DAY, unpublished=True).encode(), DAY, 1, "kiryu_ratings"
+    )
+    assert (ratings, times, comments) == ([], [], [])
+    with pytest.raises(ValueError, match="評価画像が不正です"):
+        parse_kiryu(
+            ratings_page(DAY).replace("icon_circle", "icon_unknown").encode(),
+            DAY,
+            1,
+            "kiryu_ratings",
+        )
+
+
+def test_withdrawn_empty_motor():
+    ratings, times, comments = parse_kiryu(
+        ratings_page(DAY, withdrawn=(1, 5)).encode(), DAY, 1, "kiryu_ratings"
+    )
+    assert not times and not comments
+    assert [(r.entry_number, r.racer_number, r.motor_number) for r in ratings] == [
+        (2, 4002, 52),
+        (3, 4003, 53),
+        (4, 4004, 54),
+        (6, 4006, 56),
+    ]
+    empty = ratings_page(DAY).replace("<a data-motornum='51'>51</a>", "", 1)
+    with pytest.raises(ValueError, match="invalid literal for int"):
+        parse_kiryu(empty.encode(), DAY, 1, "kiryu_ratings")
+
+
+@pytest.mark.parametrize("day", [date(2025, 12, 27), date(2025, 12, 29)])
+def test_withdrawn_opening_unpublished(day):
+    ratings, times, comments = parse_kiryu(
+        ratings_page(day, withdrawn=(1,), unpublished=True).encode(),
+        day,
+        12,
+        "kiryu_ratings",
+    )
+    assert (ratings, times, comments) == ([], [], [])
