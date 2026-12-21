@@ -3,7 +3,7 @@
 全国24場の日別データを取得し、原文とMySQLに保存する。予測時刻までに利用できた情報を再現しながら、[旧プロジェクト](https://github.com/Yuta20132/boatrace-fastapi)で収集していた番組、展示、結果、払戻、全7賭式のオッズ、公式期別成績を扱う。
 
 - [DB設計書](../schema_document/boatrace_db_design.md)の01〜27・34・35は[現行DDL](../schema/boatrace.sql)に対応する。02・09〜16の追加列と35は[差分SQL](../schema/migrations/002_phase4.sql)にも反映済み。17の追加列と27は[Phase 5差分](../schema/migrations/003_phase5.sql)に反映済み。24の区分と34は[Phase 6差分](../schema/migrations/004_phase6.sql)に反映済み。列・キーの正本はDB設計書とし、実装時に新規用DDLと既存DB用の差分SQLをそろえる。
-- Python 3.14、uv、Docker Compose、共有MySQLを使用する。開発はMac、定期実行はUbuntu Serverを想定する。[開発用DBの期間制限](../AGENTS.md#db変更と運用)に従い、ローカルの `boatrace` は開催日が2026-11-01〜2026-12-31のデータに限る。2025年など期間外の開催日は [READMEの専用スキーマ手順](../README.md#開発用期間外の開催日2025年など) に従い、`boatrace` 以外のスキーマへ取り込む。
+- Python 3.14、uv、Docker Compose、共有MySQLを使用する。開発はMac、定期実行はUbuntu Serverを想定する。接続先スキーマ（既定は `boatrace`）に開催年を分けず取り込む。2025年などの手順は [README](../README.md#過去の開催日2025年など) を参照する。
 - Phase 3.4までの `open-api`、`import-raw`、`seed-stadiums` は実装済み。Phase 5の `inspect-odds`、`collect-odds`、`backfill-odds` は全7賭式に対応。Phase 4の `backfill` と `import-raw --source` は[README](../README.md)を参照。Phase 6の `collect-official` と `collect-period` は実装済み。Phase 7.1〜7.3の大村は `collect-stadium` と `backfill-stadium` に対応。Phase 7.4は大村の一斉交換を `collect-equipment` で取得する。他場の独自データ収集はPhase 10で扱う。現状は `python -m boatrace_crawler.cli --help` で確認する。
 
 ## 旧版の取得範囲と移行先

@@ -47,16 +47,6 @@ class Counts:
             self.missing_payouts += race.result is not None and not race.result.payouts
 
 
-def check_day(engine: Engine, day: date) -> None:
-    if engine.url.database == "boatrace" and not date(2026, 11, 1) <= day <= date(
-        2026, 12, 31
-    ):
-        # 期間制限はスキーマ名 boatrace だけに掛かる。期間外は別スキーマへ保存する。
-        raise ValueError(
-            f"{day}: 開発用boatraceの対象期間外です。期間外の開催日はDB_NAMEをboatrace以外の専用スキーマにしてください"
-        )
-
-
 def _validate(raw: RawSnapshot, day: date, source: str) -> None:
     allowed = {source_url(source, day)}
     if source == "open_api":
@@ -136,7 +126,6 @@ def import_day(
 ) -> list[int]:
     if source == "archive_zip":
         day = day.replace(month=1, day=1)
-    check_day(engine, day)
     source_url(source, day)
     with job_lock(engine, f"open_api:{engine.url.database}:{day}") as sessions:
         queue = _queue(sessions, root, day, source)
@@ -162,7 +151,6 @@ def collect_day(
     force: bool = False,
     raw_only: bool = False,
 ) -> tuple[int, Counts | None]:
-    check_day(engine, day)
     if today and source != "open_api":
         raise ValueError("today.json はopen_apiのみ指定可能です")
     if source == "archive_zip" and (day.month, day.day) != (1, 1):

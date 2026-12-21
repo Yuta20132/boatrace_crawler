@@ -33,14 +33,29 @@ def test_plan(monkeypatch):
             list(backfill.plan(first, last, source))
 
 
-def test_local_bounds(monkeypatch):
+def test_local_bounds(monkeypatch, tmp_path):
+    from boatrace_crawler import cli
+    from boatrace_crawler.services.import_daily import Counts
+
     monkeypatch.setenv("DB_NAME", "boatrace")
     monkeypatch.setenv("DB_PASSWORD", "test")
+    monkeypatch.setenv("RAW_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(backfill, "today_jst", lambda: date(2026, 12, 19))
+    calls = []
+
+    def collect(engine, root, day, source, fetcher, force):
+        calls.append((engine.url.database, day, source))
+        return 1, Counts(races=1, entries=6)
+
+    monkeypatch.setattr(cli, "collect_day", collect)
     call = CliRunner().invoke(
         app, ["backfill", "--start-date", "2026-10-31", "--end-date", "2026-11-01"]
     )
-    assert call.exit_code != 0 and "対象期間外" in call.output
+    assert call.exit_code == 0, call.output
+    assert calls == [
+        ("boatrace", date(2026, 10, 31), "open_api"),
+        ("boatrace", date(2026, 11, 1), "open_api"),
+    ]
 
 
 def test_legacy_program():

@@ -41,7 +41,7 @@ from boatrace_crawler.services.equipment import (
     collect_equipment as collect_equipment_sources,
 )
 from boatrace_crawler.services.equipment import inspect_report
-from boatrace_crawler.services.import_daily import check_day, collect_day, import_day
+from boatrace_crawler.services.import_daily import collect_day, import_day
 from boatrace_crawler.services.official import collect_official_page, unclassified
 from boatrace_crawler.storage.raw_storage import read_raw, write_metadata
 
@@ -275,8 +275,6 @@ def backfill(
         root = RawSettings().raw_data_dir
         engine = make_engine(DatabaseSettings())
         try:
-            check_day(engine, first)
-            check_day(engine, last)
             with httpx.Client(follow_redirects=True) as client:
                 fetcher = HttpFetcher(client)
                 for day, kind in jobs:
@@ -353,8 +351,6 @@ def _odds_jobs(
         root = RawSettings().raw_data_dir
         engine = make_engine(DatabaseSettings())
         try:
-            check_day(engine, first)
-            check_day(engine, last)
             sessions = make_sessions(engine)
             with httpx.Client(follow_redirects=True, headers=HEADERS) as client:
                 fetcher = HttpFetcher(client)
@@ -495,8 +491,6 @@ def collect_official(
     engine = make_engine(DatabaseSettings())
     failed = False
     try:
-        check_day(engine, first)
-        check_day(engine, last)
         with httpx.Client(headers=HEADERS) as client:
             fetcher = HttpFetcher(client)
             for offset in range((last - first).days + 1):
@@ -623,8 +617,6 @@ def _stadium_jobs(
     root = RawSettings().raw_data_dir
     sessions = make_sessions(engine)
     try:
-        check_day(engine, first)
-        check_day(engine, last)
         with httpx.Client(headers=HEADERS) as client:
             fetcher = HttpFetcher(client)
             for offset in range((last - first).days + 1):
@@ -808,8 +800,6 @@ def backfill_wind(
     if last < first:
         raise typer.BadParameter("終了日は開始日以降を指定してください")
     with _external_engine() as engine:
-        check_day(engine, first)
-        check_day(engine, last)
         sessions = make_sessions(engine)
         total = 0
         for offset in range((last - first).days + 1):

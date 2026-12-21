@@ -11,7 +11,6 @@ from boatrace_crawler.parsers.odds import parse_odds
 from boatrace_crawler.repositories.attempts import finish, start
 from boatrace_crawler.repositories.odds import Target, deadline, existing, save_odds
 from boatrace_crawler.services.collect_raw import collect_odds
-from boatrace_crawler.services.import_daily import check_day
 from boatrace_crawler.services.locking import job_lock
 from boatrace_crawler.services.publication import publish_fetch, register_fetch
 from boatrace_crawler.storage.raw_storage import load_metadata, read_raw, write_metadata
@@ -41,7 +40,6 @@ def collect_page(
 ) -> tuple[int | None, int]:
     """取得IDと新規明細数。対象時間外は (None, 0) を返す。"""
     day, stadium, race = target.day, target.stadium, target.race
-    check_day(engine, day)
     url = odds_url(day, stadium, race, page)
     if mode not in ("closing", "live", "scheduled") or (
         mode == "scheduled" and (force or metadata)

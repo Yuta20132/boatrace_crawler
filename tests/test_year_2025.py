@@ -1,6 +1,5 @@
 import json
 from datetime import UTC, date, datetime
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -13,7 +12,7 @@ from boatrace_crawler.clients.open_api import daily_url, source_url
 from boatrace_crawler.parsers.open_api import parse_daily
 from boatrace_crawler.services import backfill
 from boatrace_crawler.services.collect_raw import collect_raw
-from boatrace_crawler.services.import_daily import Counts, check_day
+from boatrace_crawler.services.import_daily import Counts
 from boatrace_crawler.storage.raw_storage import read_raw
 
 DAY = date(2025, 6, 1)
@@ -143,37 +142,10 @@ def test_2025_inspect_api_fixture(tmp_path, monkeypatch):
     assert f"{DAY} races=1" in result.output
 
 
-def test_check_day_keeps_boatrace_window_and_allows_other_schema():
-    with pytest.raises(ValueError, match="対象期間外"):
-        check_day(SimpleNamespace(url=SimpleNamespace(database="boatrace")), DAY)
-    check_day(SimpleNamespace(url=SimpleNamespace(database="boatrace_history")), DAY)
-    check_day(
-        SimpleNamespace(url=SimpleNamespace(database="boatrace")), date(2026, 11, 1)
-    )
-
-
-def test_2025_cli_rejects_development_schema(monkeypatch):
-    monkeypatch.setenv("DB_NAME", "boatrace")
-    monkeypatch.setenv("DB_PASSWORD", "test")
-    monkeypatch.setattr(backfill, "today_jst", lambda: date(2026, 12, 21))
-    runner = CliRunner()
-    calls = [
-        runner.invoke(
-            app, ["backfill", "--start-date", str(DAY), "--end-date", str(DAY)]
-        ),
-        runner.invoke(app, ["open-api", "--date", str(DAY)]),
-        runner.invoke(app, ["import-raw", "--date", str(DAY)]),
-        runner.invoke(app, ["fetch-raw", "--date", str(DAY)]),
-    ]
-    for call in calls:
-        assert call.exit_code != 0
-        assert "対象期間外" in call.output
-
-
-def test_2025_cli_backfill_uses_other_schema(monkeypatch, tmp_path):
+def test_2025_cli_writes_to_boatrace_schema(monkeypatch, tmp_path):
     from boatrace_crawler import cli
 
-    monkeypatch.setenv("DB_NAME", "boatrace_history")
+    monkeypatch.setenv("DB_NAME", "boatrace")
     monkeypatch.setenv("DB_PASSWORD", "test")
     monkeypatch.setenv("RAW_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(backfill, "today_jst", lambda: date(2026, 12, 21))
@@ -188,5 +160,28 @@ def test_2025_cli_backfill_uses_other_schema(monkeypatch, tmp_path):
         app, ["backfill", "--start-date", str(DAY), "--end-date", str(DAY)]
     )
     assert result.exit_code == 0, result.output
-    assert calls == [("boatrace_history", DAY, "open_api", False)]
+    assert calls == [("boatrace", DAY, "open_api", False)]
+    assert "completed=1 skipped=0 failed=0" in result.output
+
+
+def test_2026_january_cli_writes_to_boatrace_schema(monkeypatch, tmp_path):
+    from boatrace_crawler import cli
+
+    day = date(2026, 1, 15)
+    monkeypatch.setenv("DB_NAME", "boatrace")
+    monkeypatch.setenv("DB_PASSWORD", "test")
+    monkeypatch.setenv("RAW_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(backfill, "today_jst", lambda: date(2026, 12, 21))
+    calls = []
+
+    def collect(engine, root, race_day, source, fetcher, force):
+        calls.append((engine.url.database, race_day, source, force))
+        return 1, Counts(races=1, entries=6)
+
+    monkeypatch.setattr(cli, "collect_day", collect)
+    result = CliRunner().invoke(
+        app, ["backfill", "--start-date", str(day), "--end-date", str(day)]
+    )
+    assert result.exit_code == 0, result.output
+    assert calls == [("boatrace", day, "open_api", False)]
     assert "completed=1 skipped=0 failed=0" in result.output

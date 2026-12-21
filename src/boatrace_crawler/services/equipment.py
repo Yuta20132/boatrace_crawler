@@ -24,7 +24,6 @@ from boatrace_crawler.repositories.attempts import finish
 from boatrace_crawler.repositories.attempts import start as start_attempt
 from boatrace_crawler.repositories.equipment import save_generation
 from boatrace_crawler.repositories.source_fetch import is_published, mark_published
-from boatrace_crawler.services.import_daily import check_day
 from boatrace_crawler.services.locking import job_lock
 from boatrace_crawler.services.publication import register_fetch
 from boatrace_crawler.storage.raw_storage import (
@@ -45,7 +44,6 @@ def collect_equipment(
     stadium: int = 24,
     kind: Kind | None = None,
 ) -> dict[str, int]:
-    check_day(engine, start)
     urls = equipment_urls(start, stadium, kind)
     if metadata and len(metadata) != len(urls):
         raise ValueError(
@@ -163,7 +161,6 @@ def inspect_report(
     kind: str,
     metadata: Path | None,
 ) -> tuple[int, EquipmentReport]:
-    check_day(engine, day)
     source, url = equipment_report_url(stadium, kind, day)
     with job_lock(engine, f"equipment:{engine.url.database}:{stadium}") as sessions:
         if metadata:

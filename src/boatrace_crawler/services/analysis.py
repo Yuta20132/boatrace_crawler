@@ -4,14 +4,12 @@ import httpx
 from sqlalchemy import Engine, text
 
 from boatrace_crawler.clients.analysis import PROMPT_HASH, infer
-from boatrace_crawler.services.import_daily import check_day
 from boatrace_crawler.services.locking import job_lock
 
 
 def analyze(
     engine: Engine, client: httpx.Client, day: date, stadium: int, model: str
 ) -> int:
-    check_day(engine, day)
     if not model.strip() or len(model) > 128 or model.endswith(":latest"):
         raise ValueError("固定モデル版を指定してください")
     params = dict(day=day, s=stadium, model=model, digest=PROMPT_HASH)

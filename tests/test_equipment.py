@@ -50,11 +50,22 @@ def test_equipment_sources():
             parse_roster(bad.encode(), START, "motor")
 
 
-def test_equipment_development_guard(monkeypatch):
+def test_equipment_accepts_dates_on_boatrace_schema(monkeypatch, tmp_path):
+    from boatrace_crawler import cli
+
     monkeypatch.setenv("DB_NAME", "boatrace")
     monkeypatch.setenv("DB_PASSWORD", "fixture")
+    monkeypatch.setenv("RAW_DATA_DIR", str(tmp_path))
+    calls = []
+
+    def collect(engine, root, fetcher, start, metadata=None, *, stadium=24, kind=None):
+        calls.append((engine.url.database, start, stadium, kind))
+        return {"notice": 1, "motor": 1, "boat": 1}
+
+    monkeypatch.setattr(cli, "collect_equipment_sources", collect)
     result = CliRunner().invoke(app, ["collect-equipment", "--start-date", str(START)])
-    assert result.exit_code == 2 and "対象期間外" in result.output
+    assert result.exit_code == 0, result.output
+    assert calls == [("boatrace", START, 24, None)]
 
 
 @pytest.mark.skipif(
