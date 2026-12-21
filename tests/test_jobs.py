@@ -15,7 +15,6 @@ from boatrace_crawler.jobs.select import (
     plan_realtime,
 )
 from boatrace_crawler.services.collect_odds import due
-from boatrace_crawler.services.import_daily import check_day
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -75,18 +74,6 @@ def test_overlap_lock(tmp_path):
                 raise AssertionError("second lock acquired")
         except OverlapError:
             pass
-
-
-def test_schema_guard_unchanged():
-    class Engine:
-        class url:
-            database = "boatrace"
-
-    try:
-        check_day(Engine(), datetime(2027, 1, 1).date())
-        raise AssertionError("guard removed")
-    except ValueError as exc:
-        assert "対象期間外" in str(exc)
 
 
 def test_restore_refuses_same_schema():

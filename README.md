@@ -60,7 +60,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli inspect-odds -
 
 ## 日別データのDB取り込み（Phase 3.4）
 
-初期化済みのスキーマに24場を登録してから実行します。`seed-stadiums` は既存の場名と、すでに入っている水面情報を保持します。公式資料で確認した正式名称、都道府県、水質、干満差、スタートライン位置のホーム側幅、独自展示の有無は、該当列がNULLのときだけ入れ、出典URLを `reference_urls` に残します。緯度・経度・スタート進行方位は未確認のためNULLのままです。尼崎のコース幅は公式図が55.937mで、列の小数2桁に丸めずに入らないためNULLです。江戸川の独自展示は公式の独自計測案内を確認できていないためNULLです。開発用 `boatrace` の対象期間は [AGENTS.md](AGENTS.md#db変更と運用) を確認してください。
+初期化済みのスキーマに24場を登録してから実行します。`seed-stadiums` は既存の場名と、すでに入っている水面情報を保持します。公式資料で確認した正式名称、都道府県、水質、干満差、スタートライン位置のホーム側幅、独自展示の有無は、該当列がNULLのときだけ入れ、出典URLを `reference_urls` に残します。緯度・経度・スタート進行方位は未確認のためNULLのままです。尼崎のコース幅は公式図が55.937mで、列の小数2桁に丸めずに入らないためNULLです。江戸川の独自展示は公式の独自計測案内を確認できていないためNULLです。接続先スキーマ（既定は `boatrace`）に開催年を分けず取り込みます。
 
 ```sh
 docker compose run --rm -T crawler python -m boatrace_crawler.cli seed-stadiums
@@ -74,7 +74,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli import-raw --d
 
 ## 過去の一括取得（Phase 4）
 
-既存26表の環境は先に下記の差分SQLを適用してください。JSTの前日までを両端含みで指定します。開発用のスキーマ名 `boatrace` では、DB書き込み対象を開催日2026-11-01〜2026-12-31に制限します。範囲外の日を含む指定は開始前に拒否します。2025年など期間外の開催日は [専用スキーマ](#開発用期間外の開催日2025年など) を使います。
+既存26表の環境は先に下記の差分SQLを適用してください。JSTの前日までを両端含みで指定します。接続先スキーマ（既定は `boatrace`）に開催年を分けず書き込みます。2025年などの手順は [過去の開催日](#過去の開催日2025年など) を参照してください。
 
 ```sh
 docker compose build crawler
@@ -95,20 +95,18 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli import-raw --d
 
 表示する件数は今回処理した原文の集計です。`stadium_days` は場数の日別合計、`preview_missing` は展示タイムがない枠の割合、`pending_results` は結果ブロック未掲載数、`missing_payouts` は結果があり払戻明細がないレース数です。未提供の指標は N/A です。過去版の取得日時を締切前に戻す処理はありません。
 
-## 開発用期間外の開催日（2025年など）
+## 過去の開催日（2025年など）
 
-スキーマ名が `boatrace` のときは、`open-api`、`import-raw`、`fetch-raw`、`backfill` などのDB書き込みが開催日2026-11-01〜2026-12-31に限られます。2025年の取得・取り込みはこの制限を外さず、`boatrace` 以外の空の専用スキーマを使います。`DB_NAME` をそのスキーマ名にすると期間制限は掛かりません。取得時刻・公開時刻は実際の処理時刻のままです。過去分の番組取り込みでも、より新しい選手マスタを古い値や欠損で上書きしません。失敗した日は同じ日付を指定して再開できます。
+開催年ごとにスキーマを分けません。接続先スキーマ（既定は `boatrace`）へ、2025年や2026年1月なども含めて取り込みます。`open-api`、`import-raw`、`fetch-raw`、`backfill` などのDB書き込みは、接続先スキーマへすべての開催日を受け付けます。取得時刻・公開時刻は実際の処理時刻のままです。過去分の番組取り込みでも、より新しい選手マスタを古い値や欠損で上書きしません。失敗した日は同じ日付を指定して再開できます。
 
-接続ユーザーがそのスキーマを使えることを確認し、空のスキーマを作成してから現行DDLを適用します。スキーマ作成はこのリポジトリのコマンドには含まれません。
+この変更は、すでに `boatrace_history` に入っている行を移動しません。マージ後にミニPCで `boatrace` へコピーする手順は別作業です。
 
 ```sh
-# 例: 空の boatrace_history を作成したあと
-docker compose run --build --rm -e DB_NAME=boatrace_history init-db boatrace.sql
-docker compose run --rm -T -e DB_NAME=boatrace_history crawler python -m boatrace_crawler.cli seed-stadiums
-docker compose run --rm -T -e DB_NAME=boatrace_history crawler python -m boatrace_crawler.cli backfill --start-date 2025-06-01 --end-date 2025-06-01
+docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill --start-date 2025-06-01 --end-date 2025-06-01
+docker compose run --rm -T crawler python -m boatrace_crawler.cli open-api --date 2026-01-15
 ```
 
-ホストから実行する場合は `DB_NAME=boatrace_history` を付けて `init_db.py`、`seed-stadiums`、`backfill` または `open-api --date 2025-06-01` を実行します。DBに書かず原文だけ確認するときは `inspect-api --date 2025-06-01` を使います。同じ日の再実行は完了済みをスキップし、未公開の原文があれば先に再処理します。
+ホストから実行する場合は、接続先の `DB_NAME` を `boatrace` にしたまま `backfill` または `open-api --date 2025-06-01` を実行します。DBに書かず原文だけ確認するときは `inspect-api --date 2025-06-01` を使います。同じ日の再実行は完了済みをスキップし、未公開の原文があれば先に再処理します。
 
 2026年12月時点の `backfill --source auto` では、2025年の1日指定は日別v1、2025-01-01〜2025-12-31の通年指定は年別ZIPになります。この環境では通年のダウンロードは行いません。全国公式オッズや各場公式は、現行画面が過去開催日を返さない場合や、児島のように当日・翌日以外の新規取得を拒否する場合があります。場公式の2025年分が残っているかは、この変更では確認していません。
 
@@ -175,10 +173,10 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadi
 
 ## 大村の機材交換（Phase 7.4）
 
-既存DBには [006_omura_equipment.sql](schema/migrations/006_omura_equipment.sql) を一度適用します。`motors` と `boats` に交換告知の `notice_fetch_id` を追加し、旧行はNULLで保持します。以下は24場を登録した専用スキーマでの例です。交換節の初日が5月のため、期間制限のある開発用 `boatrace` では実行できません。
+既存DBには [006_omura_equipment.sql](schema/migrations/006_omura_equipment.sql) を一度適用します。`motors` と `boats` に交換告知の `notice_fetch_id` を追加し、旧行はNULLで保持します。24場を登録した接続先スキーマで実行します。
 
 ```sh
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 24 --start-date 2026-05-24
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 24 --start-date 2026-05-24
 ```
 
 - モーターとボートの一斉交換を明記した展望と両成績表が一致したときだけ3原文を同時に公開します。成績表は現行世代のみです。過去世代の再処理は同じ日付を指定し、展望・モーター・ボートの順に `--metadata 原文の.meta.json` を3回付けます。
@@ -208,11 +206,11 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadi
 
 ### 浜名湖の機材世代
 
-[モーターランキング](https://www.boatrace-hamanako.jp/modules/datafile/)と[ボートデータ](https://www.boatrace-hamanako.jp/modules/datafile/?page=index_boat)で使用開始日と番号を照合します。2026年12月20日確認時点では開始日が異なります。いずれも開発用 `boatrace` の対象期間外です。次の例は現行DDLと24場を登録した専用スキーマで実行します。
+[モーターランキング](https://www.boatrace-hamanako.jp/modules/datafile/)と[ボートデータ](https://www.boatrace-hamanako.jp/modules/datafile/?page=index_boat)で使用開始日と番号を照合します。2026年12月20日確認時点では開始日が異なります。次の例は現行DDLと24場を登録した接続先スキーマで実行します。
 
 ```sh
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 06 --kind motor --start-date 2026-04-09
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 06 --kind boat --start-date 2026-10-10
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 06 --kind motor --start-date 2026-04-09
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 06 --kind boat --start-date 2026-10-10
 ```
 
 公式一覧は現行世代が対象です。同じ資料が開始日と番号を示すため `notice_fetch_id` と `fetch_id` は同一です。過去世代の再処理には当時の原文の `--metadata` を1件指定します。個別の部品交換は機材の世代交代に含めません。
@@ -234,15 +232,15 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadiu
 docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 23 --start-date 2026-12-12 --end-date 2026-12-12
 ```
 
-原文は `--page` と `--metadata` で1画面ずつ再処理します。[モーター](https://www.boatrace-karatsu.jp/modules/datafile/)と[ボート](https://www.boatrace-karatsu.jp/modules/datafile/?page=index_boat)の使用開始日は開発用DBの対象期間外です。専用テストDBで `collect-equipment --stadium 23 --kind motor --start-date 2026-09-16` と `collect-equipment --stadium 23 --kind boat --start-date 2026-03-17` を実行します。
+原文は `--page` と `--metadata` で1画面ずつ再処理します。[モーター](https://www.boatrace-karatsu.jp/modules/datafile/)と[ボート](https://www.boatrace-karatsu.jp/modules/datafile/?page=index_boat)の使用開始日は、接続先スキーマで `collect-equipment --stadium 23 --kind motor --start-date 2026-09-16` と `collect-equipment --stadium 23 --kind boat --start-date 2026-03-17` を実行します。
 
 ## 丸亀の機材交換（Phase 10）
 
-2026-12-20に[モーター](https://www.marugameboat.jp/asp/htmlmade/marugame/motor/motor02.htm)と[ボート](https://www.marugameboat.jp/asp/htmlmade/marugame/boat/boat02.htm)の使用開始日・番号を確認しました。開始日が開発用DBの対象期間外なので専用テストDBで実行します。再処理は各コマンドに `--metadata` で保存済みのメタデータを1件指定します。
+2026-12-20に[モーター](https://www.marugameboat.jp/asp/htmlmade/marugame/motor/motor02.htm)と[ボート](https://www.marugameboat.jp/asp/htmlmade/marugame/boat/boat02.htm)の使用開始日・番号を確認しました。接続先スキーマで実行します。再処理は各コマンドに `--metadata` で保存済みのメタデータを1件指定します。
 
 ```sh
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 15 --kind motor --start-date 2026-09-17
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 15 --kind boat --start-date 2026-06-25
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 15 --kind motor --start-date 2026-09-17
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 15 --kind boat --start-date 2026-06-25
 ```
 
 非開催日の公式サイトでは過去の独自展示・機力評価・コメントの取得先が確認できず、丸亀の `collect-stadium` と `backfill-stadium` は未対応です。
@@ -256,7 +254,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadiu
 docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 10 --start-date 2026-12-18 --end-date 2026-12-19
 ```
 
-再処理は `--page race` または `--page comments` と `--metadata` を指定します。[モーター](https://www.boatrace-mikuni.jp/modules/datafile/)と[ボート](https://www.boatrace-mikuni.jp/modules/datafile/?page=index_boat)は使用開始日が開発用DBの対象期間外です。専用テストDBで `collect-equipment --stadium 10 --kind motor --start-date 2026-03-07` を実行し、ボートは `--kind boat` に変更します。
+再処理は `--page race` または `--page comments` と `--metadata` を指定します。[モーター](https://www.boatrace-mikuni.jp/modules/datafile/)と[ボート](https://www.boatrace-mikuni.jp/modules/datafile/?page=index_boat)の使用開始日は、接続先スキーマで `collect-equipment --stadium 10 --kind motor --start-date 2026-03-07` を実行し、ボートは `--kind boat` に変更します。
 
 ## 津の独自展示・機力評価・コメント・機材交換（Phase 10）
 
@@ -294,11 +292,11 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadiu
 docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 07 --start-date 2026-12-19 --end-date 2026-12-19
 ```
 
-[公式出走表](https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/pdf_A3/pdf_A32026121007.pdf)で使用開始日を確認した2026-08-11の世代に限り、[モーター](https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/contents/01history/01history_motor0703.htm)・[ボート](https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/contents/01history/01history_boat0703.htm)の履歴で集計開始日と番号を照合します。開発用 `boatrace` の期間外なので専用DBで実行します。
+[公式出走表](https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/pdf_A3/pdf_A32026121007.pdf)で使用開始日を確認した2026-08-11の世代に限り、[モーター](https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/contents/01history/01history_motor0703.htm)・[ボート](https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/contents/01history/01history_boat0703.htm)の履歴で集計開始日と番号を照合します。接続先スキーマで実行します。
 
 ```sh
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 07 --kind motor --start-date 2026-08-11
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 07 --kind boat --start-date 2026-08-11
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 07 --kind motor --start-date 2026-08-11
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 07 --kind boat --start-date 2026-08-11
 ```
 
 ## 常滑の独自展示・機力評価・コメント・機材交換（Phase 10）
@@ -319,11 +317,11 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadi
 
 機力評価は取得元ごとに前回値と比較します。コメントの掲載時刻は不明のためNULLです。開催日中にしか取得していないコメントは過去取得で再確認します。原文再処理は単発コマンドに `--page` と `--metadata` を追加し、1レース1画面を指定します。
 
-[モーター](https://www.boatrace-tokoname.jp/modules/datafile/)と[ボート](https://www.boatrace-tokoname.jp/modules/datafile/?page=index_boat)は各一覧の現行使用開始日を指定します。以下の開始日は開発用 `boatrace` の期間外です。現行DDLと24場を登録した専用スキーマで実行してください。
+[モーター](https://www.boatrace-tokoname.jp/modules/datafile/)と[ボート](https://www.boatrace-tokoname.jp/modules/datafile/?page=index_boat)は各一覧の現行使用開始日を指定します。現行DDLと24場を登録した接続先スキーマで実行してください。
 
 ```sh
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 08 --kind motor --start-date 2026-10-06
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 08 --kind boat --start-date 2026-06-29
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 08 --kind motor --start-date 2026-10-06
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 08 --kind boat --start-date 2026-06-29
 ```
 
 ## 尼崎の独自展示・機力評価・コメント・機材交換（Phase 10）
@@ -344,11 +342,11 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadi
 
 取得元は `amagasaki_<page>` です。機力評価は画面ごとに前回値と比較します。コメントは掲載されたRに紐づけ、掲載時刻はNULLとします。「１走後」など本番後と明記された発言は `post_race` として事前予測から除外します。開催日中にしか取得していないコメントは過去取得で再確認します。再処理は単発コマンドに `--page` と `--metadata` を追加し、1レース1画面を指定します。
 
-[モーターランキング](https://www.boatrace-amagasaki.jp/modules/datafile/)と[ボートデータ](https://www.boatrace-amagasaki.jp/modules/datafile/?page=index_boat)の現行使用開始日は2026年12月20日確認時点でともに2026年4月17日です。開発用 `boatrace` の期間外のため、現行DDLと24場を登録した専用スキーマで実行します。
+[モーターランキング](https://www.boatrace-amagasaki.jp/modules/datafile/)と[ボートデータ](https://www.boatrace-amagasaki.jp/modules/datafile/?page=index_boat)の現行使用開始日は2026年12月20日確認時点でともに2026年4月17日です。現行DDLと24場を登録した接続先スキーマで実行します。
 
 ```sh
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 13 --kind motor --start-date 2026-04-17
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 13 --kind boat --start-date 2026-04-17
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 13 --kind motor --start-date 2026-04-17
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 13 --kind boat --start-date 2026-04-17
 ```
 
 ## 下関の独自展示・機力評価・コメント・機材交換（Phase 10）
@@ -368,11 +366,11 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadi
 
 原文の再処理には単発コマンドで `--race`、`--page`、`--metadata` を指定します。取得元は `shimonoseki_<page>` です。
 
-[モーターデータ](https://www.boatrace-shimonoseki.jp/modules/datafile/)と[ボートデータ](https://www.boatrace-shimonoseki.jp/modules/datafile/?page=index_boat)の使用開始日は2026年12月20日確認時点でともに2026年4月29日です。開発用 `boatrace` の対象期間外のため、専用のテストスキーマで実行します。
+[モーターデータ](https://www.boatrace-shimonoseki.jp/modules/datafile/)と[ボートデータ](https://www.boatrace-shimonoseki.jp/modules/datafile/?page=index_boat)の使用開始日は2026年12月20日確認時点でともに2026年4月29日です。接続先スキーマで実行します。
 
 ```sh
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 19 --kind motor --start-date 2026-04-29
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 19 --kind boat --start-date 2026-04-29
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 19 --kind motor --start-date 2026-04-29
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 19 --kind boat --start-date 2026-04-29
 ```
 
 ## 若松の独自展示・機力評価・コメント・機材交換（Phase 10）
@@ -391,11 +389,11 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadi
 
 再処理は単発コマンドに `--race`、`--page`、`--metadata` を指定します。取得元は `wakamatsu_race` と `wakamatsu_ratings` です。
 
-2026年12月20日確認時点で、[モーター](https://www.wmb.jp/modules/datafile/)の使用開始日は2026年11月25日、[ボート](https://www.wmb.jp/modules/datafile/?page=index_boat)は2026年6月11日です。ボートは開発用 `boatrace` の対象期間外のため、以下は専用テストスキーマで実行します。
+2026年12月20日確認時点で、[モーター](https://www.wmb.jp/modules/datafile/)の使用開始日は2026年11月25日、[ボート](https://www.wmb.jp/modules/datafile/?page=index_boat)は2026年6月11日です。接続先スキーマで実行します。
 
 ```sh
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 20 --kind motor --start-date 2026-11-25
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 20 --kind boat --start-date 2026-06-11
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 20 --kind motor --start-date 2026-11-25
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 20 --kind boat --start-date 2026-06-11
 ```
 
 ## 芦屋の独自展示・機力評価・コメント・機材交換（Phase 10）
@@ -413,11 +411,11 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadiu
 docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 21 --start-date 2026-12-19 --end-date 2026-12-19
 ```
 
-2026年12月20日確認時点で、[モーター台帳](https://www.boatrace-ashiya.com/modules/datafile/)と[ボートデータ](https://www.boatrace-ashiya.com/modules/datafile/?page=index_boat)の使用開始日はともに2026年4月16日です。開発用 `boatrace` の対象期間外のため専用テストスキーマで実行します。
+2026年12月20日確認時点で、[モーター台帳](https://www.boatrace-ashiya.com/modules/datafile/)と[ボートデータ](https://www.boatrace-ashiya.com/modules/datafile/?page=index_boat)の使用開始日はともに2026年4月16日です。接続先スキーマで実行します。
 
 ```sh
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 21 --kind motor --start-date 2026-04-16
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 21 --kind boat --start-date 2026-04-16
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 21 --kind motor --start-date 2026-04-16
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 21 --kind boat --start-date 2026-04-16
 ```
 
 ## 外部データとコメント解析（Phase 8）
@@ -464,7 +462,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli job realtime
 - 丸亀（15）は場公式の独自展示収集が未対応のため、全国公式の直前・結果・オッズだけを対象にします。
 - バックアップの復元先は `DB_NAME` と別の専用スキーマにし、事前に空で作成します。ダンプは Git に含めません。
 - `monitor` はジョブログの連続失敗、開催時間中の当日 Open API 更新、原文とバックアップ先の空き容量を見ます。`MONITOR_MIN_FREE_MB` は環境のディスクに合わせて設定します。未設定なら監視は失敗します。
-- スキーマ名 `boatrace` は開催日 2026-11-01〜2026-12-31 以外の書き込みを拒否します。この制限は残します。2027年以降や期間外の検証では `DB_NAME` を `boatrace` 以外にしてください。
+- 接続先スキーマ（既定は `boatrace`）に開催年を分けず書き込みます。2027年以降も同じスキーマを使います。
 - 手順書の配置案では原文を HDD 側へ置く例として `HOST_DATA_DIR=/data/boatrace` があります。実際のマウントと共有 MySQL の保存先は環境で確認してください。機材の CPU や容量の数値要件はリポジトリでは定めません。
 
 systemd の作業ディレクトリはリポジトリ直下です。`deploy/systemd/` の `__REPO_ROOT__` を実際のパスに置き換え、unit と timer を配置します。非対話実行では Compose の `run` に `-T` を付けます。
@@ -569,7 +567,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadiu
 docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadium --stadium 03 --start-date 2026-12-18 --end-date 2026-12-18
 ```
 
-番組を先に取り込んでください。再処理は `--page race --metadata` に対応するメタデータを指定します。[モーター](https://www.boatrace-edogawa.com/modules/kouryaku/motor_seiseki.php)と[ボート](https://www.boatrace-edogawa.com/modules/kouryaku/boat_seiseki.php)は開発用DBの対象期間外です。専用テストDBで `collect-equipment --stadium 03 --kind motor --start-date 2026-05-11` を実行し、ボートは `--kind boat` に変更します。
+番組を先に取り込んでください。再処理は `--page race --metadata` に対応するメタデータを指定します。[モーター](https://www.boatrace-edogawa.com/modules/kouryaku/motor_seiseki.php)と[ボート](https://www.boatrace-edogawa.com/modules/kouryaku/boat_seiseki.php)の使用開始日は、接続先スキーマで `collect-equipment --stadium 03 --kind motor --start-date 2026-05-11` を実行し、ボートは `--kind boat` に変更します。
 
 ## 平和島の機力評価・モーター交換（Phase 10）
 
@@ -577,7 +575,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli backfill-stadi
 
 ```sh
 docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-stadium --stadium 04 --date 2026-11-22 --page ratings
-docker compose run --rm -T -e DB_NAME=boatrace_phase7_test crawler python -m boatrace_crawler.cli collect-equipment --stadium 04 --kind motor --start-date 2026-06-18
+docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-equipment --stadium 04 --kind motor --start-date 2026-06-18
 ```
 
 [新モーターの告知](https://www.heiwajima.gr.jp/00news/00news.htm)と評価表の集計開始日を照合し、当節掲載の44基を確認しました。ボートは交換日未確認です。URLは現行節固定なので、画面更新後は同じコマンドに `--metadata` を付けて当時の原文を指定します。機材の場合は告知、評価表の順で2件指定します。
@@ -606,7 +604,7 @@ python -m boatrace_crawler.cli collect-equipment --stadium 11 --kind boat --star
 
 ## 住之江の選手コメント・機材交換（Phase 10）
 
-番組取り込み後、[新聞5社の特設サイト](https://boatrace-sp.jp/suminoe_yosou_comment/)の対象開催に限り、場・開催日・R・枠・登録番号を照合して選手コメントを保存します。発言時刻は不明のためNULLです。予想印は機力評価に含めません。独自展示は非開催で未確認です。機材一覧は種別ごとに現行の使用開始日を指定します。開発用DBの対象期間外の例は専用テストDBで実行してください。
+番組取り込み後、[新聞5社の特設サイト](https://boatrace-sp.jp/suminoe_yosou_comment/)の対象開催に限り、場・開催日・R・枠・登録番号を照合して選手コメントを保存します。発言時刻は不明のためNULLです。予想印は機力評価に含めません。独自展示は非開催で未確認です。機材一覧は種別ごとに現行の使用開始日を指定します。接続先スキーマで実行してください。
 
 ```sh
 python -m boatrace_crawler.cli collect-stadium --stadium 12 --date 2026-12-02 --page comments --race 1
@@ -645,7 +643,7 @@ python -m boatrace_crawler.cli collect-equipment --stadium 16 --kind boat --star
 ```sh
 python -m boatrace_crawler.cli collect-stadium --stadium 17 --date 2026-12-19 --race 1
 python -m boatrace_crawler.cli backfill-stadium --stadium 17 --start-date 2026-12-19 --end-date 2026-12-19
-DB_NAME=boatrace_phase7_test python -m boatrace_crawler.cli collect-equipment --stadium 17 --start-date 2026-10-20
+python -m boatrace_crawler.cli collect-equipment --stadium 17 --start-date 2026-10-20
 ```
 
 機材は[交換告知](https://www.boatrace-miyajima.com/news_detail.html?id=763)と[当節の抽選表](https://www.boatrace-miyajima.com/raceinfo_timerank.html)で確認した番号のみ登録します。表には年がないため、告知と同年で取得日と表示日が一致する場合に限定しています。
@@ -659,7 +657,7 @@ python -m boatrace_crawler.cli collect-stadium --stadium 18 --date 2026-12-17 --
 python -m boatrace_crawler.cli backfill-stadium --stadium 18 --start-date 2026-12-16 --end-date 2026-12-17
 ```
 
-[モーター](https://www.boatrace-tokuyama.jp/modules/datafile/)と[ボート](https://www.boatrace-tokuyama.jp/modules/datafile/?page=index_boat)は使用開始日と番号を同じ資料で照合します。2026-12-21確認時点のモーター開始日は開発用DBの対象期間外です。ボートは `collect-equipment --stadium 18 --kind boat --start-date 2026-11-15` です。
+[モーター](https://www.boatrace-tokuyama.jp/modules/datafile/)と[ボート](https://www.boatrace-tokuyama.jp/modules/datafile/?page=index_boat)は使用開始日と番号を同じ資料で照合します。2026-12-21確認時点のモーター開始日は接続先スキーマで `collect-equipment` を実行します。ボートは `collect-equipment --stadium 18 --kind boat --start-date 2026-11-15` です。
 
 ## 福岡の独自展示・機力評価・選手コメント・機材交換（Phase 10）
 
@@ -670,4 +668,4 @@ python -m boatrace_crawler.cli collect-stadium --stadium 22 --date 2026-12-18 --
 python -m boatrace_crawler.cli backfill-stadium --stadium 22 --start-date 2026-12-18 --end-date 2026-12-18
 ```
 
-[ボート成績](https://www.boatrace-fukuoka.com/modules/datafile/?page=index_boat)は使用開始日と番号を照合します。2026-12-21確認時点の開始日は開発用DBの対象期間外なので、専用テストDBで `collect-equipment --stadium 22 --kind boat --start-date 2026-02-18` を実行します。モーター成績には使用開始日が無いため、福岡のモーター世代は登録しません。
+[ボート成績](https://www.boatrace-fukuoka.com/modules/datafile/?page=index_boat)は使用開始日と番号を照合します。2026-12-21確認時点の開始日は接続先スキーマで `collect-equipment --stadium 22 --kind boat --start-date 2026-02-18` を実行します。モーター成績には使用開始日が無いため、福岡のモーター世代は登録しません。

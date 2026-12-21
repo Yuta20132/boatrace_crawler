@@ -57,7 +57,6 @@ from boatrace_crawler.repositories.stadium import (
     save_heiwajima_marks,
     save_race,
 )
-from boatrace_crawler.services.import_daily import check_day
 from boatrace_crawler.services.locking import job_lock
 from boatrace_crawler.services.publication import publish_fetch, register_fetch
 from boatrace_crawler.storage.raw_storage import (
@@ -116,7 +115,6 @@ def collect_official_page(
     period: tuple[int, int] | None = None,
 ) -> int:
     if tide:
-        check_day(engine, day)
         station, kind = tide
         if not stadium or period or race or page != f"jma_{kind}_{stadium:02d}":
             raise ValueError("潮位の対象が不正です")
@@ -128,7 +126,6 @@ def collect_official_page(
         code = f"{(year - (half == 1)) % 100:02d}" + ("10" if half == 1 else "04")
         url = f"{BASE}/static_extra/pc_static/download/data/kibetsu/fan{code}.lzh"
     else:
-        check_day(engine, day)
         builder = stadium_url if page in STADIUM_SOURCES else official_url
         url = builder(day, stadium, race, page)
     target = f"{page}:{stadium}:{race}"
@@ -377,8 +374,6 @@ def collect_official_page(
                         page == "beforeinfo" and not obs.race.previews
                     ):
                         status = "no_event"
-                    if obs.start and page in ("racelist", "meeting_schedule"):
-                        check_day(engine, obs.start)
                     save_official(session, day, stadium, page, obs, fid)
 
             if not publish_fetch(sessions, fid, save):
