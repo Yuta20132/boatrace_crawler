@@ -395,7 +395,7 @@ HTMLはBeautifulSoupとlxmlで解析する。動的描画が必要なページ�
 
 ### Phase 7.4　大村のモーター・ボート一斉交換
 
-[開催初日の展望](https://omurakyotei.jp/tenbou_d.php?date=20260524)の交換告知と、[モーター成績表](https://omurakyotei.jp/data/motor.php)・[ボート成績表](https://omurakyotei.jp/data/boat.php)の通算開始日を照合する。機番ごとの算出期間は使用期間に転用しない。[実行例と差分SQL](../README.md#大村の機材交換phase-74)を参照。
+[開催初日の展望](https://omurakyotei.jp/tenbou_d.php?date=20260524)の交換告知と、[モーター成績表](https://omurakyotei.jp/data/motor.php)・[ボート成績表](https://omurakyotei.jp/data/boat.php)の通算開始日を照合する。機番ごとの算出期間は使用期間に転用しない。[実行例と差分SQL](stadiums.md#24-大村)を参照。
 
 ## Phase 8　外部データとコメント解析
 
@@ -444,7 +444,7 @@ flowchart TD
 
 ## Phase 10　他場への独自データ収集の展開
 
-1場ごとにブランチを切る。[津（09）](../README.md#津の独自展示機力評価コメント機材交換phase-10)、[蒲郡（07）](../README.md#蒲郡の独自展示機力評価コメント機材交換phase-10)、[芦屋（21）](../README.md#芦屋の独自展示機力評価コメント機材交換phase-10)、[若松（20）](../README.md#若松の独自展示機力評価コメント機材交換phase-10)、[下関（19）](../README.md#下関の独自展示機力評価コメント機材交換phase-10)、[尼崎（13）](../README.md#尼崎の独自展示機力評価コメント機材交換phase-10)、[常滑（08）](../README.md#常滑の独自展示機力評価コメント機材交換phase-10)と浜名湖（06）は[独自展示・機力評価・コメント・機材交換の取得](../README.md#浜名湖の独自展示機力評価コメント機材交換phase-10)に対応済み。対象23場の候補と作業手順は[場別ブランチ一覧・着手順・完了チェック](stadium_branches.md)を参照。
+1場ごとにブランチを切る。[津（09）](stadiums.md#09-津)、[蒲郡（07）](stadiums.md#07-蒲郡)、[芦屋（21）](stadiums.md#21-芦屋)、[若松（20）](stadiums.md#20-若松)、[下関（19）](stadiums.md#19-下関)、[尼崎（13）](stadiums.md#13-尼崎)、[常滑（08）](stadiums.md#08-常滑)と浜名湖（06）は[独自展示・機力評価・コメント・機材交換の取得](stadiums.md#06-浜名湖)に対応済み。対象23場の候補と作業手順は[場別ブランチ一覧・着手順・完了チェック](stadium_branches.md)を参照。
 
 ## ブランチと完了の目安
 
