@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -48,23 +49,55 @@ class HttpFetcher:
         self._last_request: dict[str, float] = {}
         self._lock = Lock()
 
-    def get(self, url: str) -> FetchedBody:
+    def get(
+        self,
+        url: str,
+        *,
+        progress: Callable[[int, int | None], None] | None = None,
+    ) -> FetchedBody:
         retry = Retrying(
             retry=retry_if_exception(_retryable),
             stop=stop_after_attempt(3),
             wait=_retry_delay,
             reraise=True,
         )
-        return retry(self._get, url)
+        return retry(self._get, url, progress)
 
-    def _get(self, url: str) -> FetchedBody:
+    def _get(
+        self, url: str, progress: Callable[[int, int | None], None] | None = None
+    ) -> FetchedBody:
         host = httpx.URL(url).host
         with self._lock:
             wait = self._last_request.get(host, 0) + self._min_interval - monotonic()
             if wait > 0:
                 sleep(wait)
             self._last_request[host] = monotonic()
-        response = self._client.get(url, timeout=httpx.Timeout(30, connect=5))
-        fetched_at_utc = datetime.now(UTC)
-        response.raise_for_status()
-        return FetchedBody(url, response.content, fetched_at_utc)
+        timeout = httpx.Timeout(30, connect=5)
+        if progress is None:
+            # 日別など既存の取得は一括受信のままにし、年別ZIPだけ分割受信する。
+            response = self._client.get(url, timeout=timeout)
+            fetched_at_utc = datetime.now(UTC)
+            response.raise_for_status()
+            return FetchedBody(url, response.content, fetched_at_utc)
+        # 受信完了時刻は全文が揃った時点。途中の進捗表示では取得日時を変えない。
+        with self._client.stream("GET", url, timeout=timeout) as response:
+            if response.is_error:
+                response.read()
+                response.raise_for_status()
+            chunks: list[bytes] = []
+            received = 0
+            total = _content_length(response)
+            progress(0, total)
+            for chunk in response.iter_bytes():
+                chunks.append(chunk)
+                received += len(chunk)
+                progress(received, total)
+            fetched_at_utc = datetime.now(UTC)
+            return FetchedBody(url, b"".join(chunks), fetched_at_utc)
+
+
+def _content_length(response: httpx.Response) -> int | None:
+    raw = response.headers.get("content-length", "").strip()
+    if raw.isascii() and raw.isdecimal():
+        return int(raw)
+    return None
