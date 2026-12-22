@@ -43,14 +43,26 @@ def parse_edogawa(
     ratings = []
     for row in rows:
         c = row.find_all("td", recursive=False)
-        if (
-            len(c) != 7
-            or not c[1].a
-            or not c[2].a
-            or not (info := c[1].select_one(".item-pinfo"))
-        ):
+        if len(c) != 7:
             raise ValueError("江戸川の機力欄が不正です")
         lane = int(c[0].get_text(strip=True))
+        # 欠場行は .item-pinfo と機番が無い。艇番と登録番号は残し、機番は作らない。
+        if "欠場" in c[1].get_text() and not c[2].get_text(strip=True):
+            href = c[1].a.get("href", "") if c[1].a else ""
+            toban = href.rsplit("?toban=", 1)[-1] if "?toban=" in href else ""
+            if (
+                lane not in range(1, 7)
+                or lane in racers
+                or not toban.isdigit()
+                or not 1000 <= (racer := int(toban)) <= 9999
+                or racer in racers.values()
+                or not href.endswith(f"?toban={racer}")
+            ):
+                raise ValueError("江戸川の枠・選手・機番・開催日・Rが一致しません")
+            racers[lane] = racer
+            continue
+        if not c[1].a or not c[2].a or not (info := c[1].select_one(".item-pinfo")):
+            raise ValueError("江戸川の機力欄が不正です")
         racer = int(info.get_text(strip=True).split("/")[0])
         motor = int(c[2].get_text(strip=True))
         link = urlsplit(c[2].a.get("href", ""))

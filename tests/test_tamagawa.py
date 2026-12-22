@@ -51,6 +51,25 @@ def test_times():
         parse_tamagawa(page().encode(), DAY, 2)
 
 
+def test_unpublished_lap():
+    rows = parse_tamagawa(
+        page()
+        .replace(
+            "<td>36.57</td><td>-</td><td>0</td>",
+            "<td>--.--</td><td>5.47</td><td>6.92</td>",
+        )
+        .encode(),
+        DAY,
+        1,
+    )
+    assert len(rows) == 6
+    assert all(
+        (r.lap_time_sec, r.turn_time_sec, r.straight_time_sec)
+        == (None, Decimal("5.47"), Decimal("6.92"))
+        for r in rows
+    )
+
+
 @pytest.mark.parametrize(
     ("old", "new"),
     [

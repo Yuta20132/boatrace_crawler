@@ -108,6 +108,7 @@ def profile_number(cell: Tag) -> int:
 
 def mobile_mark(cell: Tag) -> str | None:
     icons = cell.select("img")
+    # 画像なしの空欄と未掲載の `－` は評価なし。画像がある場合は従来どおり照合する。
     if not icons and cell_value(cell) is None:
         return None
     marks = {
