@@ -88,7 +88,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli import-raw --d
 | `auto`（backfillの既定） | 通年は年別ZIP、それ以外は当年・前年をv1、以前を日別アーカイブ |
 | `open_api`（import-rawの既定） | 日別v1。全場共通の1取得 |
 | `archive` | [日別アーカイブ](https://github.com/boatraceopenapi/api-archive)。2020年以降かつ当年と過去6年の先月末まで |
-| `archive_zip` | 2020年から前年まで。1月1日〜12月31日の通年のみ。原文は年初のディレクトリに保存し、全メンバーを同じ取得IDで一括公開 |
+| `archive_zip` | 2020年から前年まで。1月1日〜12月31日の通年のみ。原文は年初のディレクトリに保存し、全メンバーを同じ取得IDで一括公開。取得中はダウンロード量と保存済みの日を1行ずつ表示する |
 | `programs_v3` / `results_v2` | 旧番組／結果の補完。結果から出走表を作成しない |
 
 同じ範囲で再実行すると、完了済みの取得元・日（ZIPは年）をスキップします。`--force` は再取得です。保存済みの未公開原文は先に再処理し、失敗したらその対象の後続公開を止めます。独立した日を処理してから、失敗があれば非ゼロ終了します。修復後の原文は元のハッシュと一致する必要があります。取得・取り込みの成否は `collection_attempts`、実際の公開時刻は `source_fetches` で確認できます。Open API の `grade_number` は、対象日の節が公式日程または出走表で登録済みなら `meetings.grade_number` にも書きます。節内でコードが一意でないときは更新しません。

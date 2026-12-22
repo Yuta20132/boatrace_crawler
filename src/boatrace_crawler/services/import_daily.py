@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -24,6 +25,32 @@ from boatrace_crawler.storage.raw_storage import (
     save_raw,
     write_metadata,
 )
+
+_DOWNLOAD_STEP = 1024 * 1024
+
+
+def _progress(message: str) -> None:
+    # docker compose run -T でも端末にすぐ出すため、1行ごとにflushする。
+    print(message, flush=True)
+
+
+def _download_progress(day: date) -> Callable[[int, int | None], None]:
+    state = {"mark": 0}
+
+    def report(received: int, total: int | None) -> None:
+        if received <= 0:
+            return
+        mark = received // _DOWNLOAD_STEP
+        done = total is not None and received >= total
+        if mark <= state["mark"] and not done:
+            return
+        state["mark"] = max(state["mark"], mark)
+        if total is None:
+            _progress(f"{day} archive_zip download {received} bytes")
+        else:
+            _progress(f"{day} archive_zip download {received}/{total} bytes")
+
+    return report
 
 
 @dataclass
@@ -90,6 +117,9 @@ def _publish(
 
         def save(session: Session) -> None:
             if source == "archive_zip":
+                days = (date(day.year + 1, 1, 1) - date(day.year, 1, 1)).days
+                _progress(f"{day} archive_zip importing {days} days")
+                index = 0
                 for member_day, name, races in year_members(body, day.year):
                     member = start(
                         session, source, member_day, name, raw.source_url, fid
@@ -97,6 +127,11 @@ def _publish(
                     save_daily(session, member_day, races, fid)
                     counts.add(races)
                     finish(session, member, "success" if races else "no_event")
+                    index += 1
+                    # 一括トランザクション中でも保存済みの日を端末へ出す。失敗時は従来どおりロールバックする。
+                    _progress(
+                        f"{day} archive_zip {member_day} saved races={len(races)} {index}/{days}"
+                    )
             else:
                 races = (
                     parse_legacy(body, day, source)
@@ -180,7 +215,12 @@ def collect_day(
                         finish(session, attempt, status, fid=last)
                         return last, counts
             fid = None
-            fetched = fetcher.get(url)
+            if source == "archive_zip":
+                _progress(f"{day} archive_zip downloading {url}")
+                fetched = fetcher.get(url, progress=_download_progress(day))
+                _progress(f"{day} archive_zip downloaded {len(fetched.body)} bytes")
+            else:
+                fetched = fetcher.get(url)
             http = 200
             size = len(fetched.body)
             raw = save_raw(

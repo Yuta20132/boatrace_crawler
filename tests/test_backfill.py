@@ -1,5 +1,7 @@
+import hashlib
 import json
-from datetime import date, timedelta
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
 from zipfile import ZipFile
@@ -8,9 +10,12 @@ import pytest
 from typer.testing import CliRunner
 
 from boatrace_crawler.cli import app
+from boatrace_crawler.clients.base import FetchedBody
+from boatrace_crawler.clients.open_api import source_url
 from boatrace_crawler.parsers.archive import year_members
 from boatrace_crawler.parsers.open_api.legacy import parse_legacy
-from boatrace_crawler.services import backfill
+from boatrace_crawler.services import backfill, import_daily
+from boatrace_crawler.storage.raw_storage import RawSnapshot
 
 DAY = date(2026, 12, 17)
 
@@ -164,3 +169,149 @@ def test_cli_continues_after_failure(monkeypatch, tmp_path):
     assert result.exit_code == 1
     assert calls == [date(2026, 12, 16), DAY]
     assert "completed=1 skipped=0 failed=1" in result.output
+
+
+class _Begin:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+class _Sessions:
+    def begin(self):
+        return _Begin()
+
+
+class _Engine:
+    url = type("url", (), {"database": "boatrace_phase34_test"})()
+
+
+def _year_zip(year: int) -> bytes:
+    buf = BytesIO()
+    with ZipFile(buf, "w") as archive:
+        day = date(year, 1, 1)
+        while day.year == year:
+            archive.writestr(
+                f"{year}/{day:%Y%m%d}.json", '{"programs":{"stadiums":{}}}'
+            )
+            day += timedelta(days=1)
+    return buf.getvalue()
+
+
+def _snapshot(source: str, day: date, body: bytes) -> RawSnapshot:
+    suffix = "zip" if source == "archive_zip" else "json"
+    return RawSnapshot(
+        source,
+        source_url(source, day),
+        datetime(2026, 1, 1, tzinfo=UTC),
+        f"{source}/{day.isoformat()}/fixture.{suffix}.gz",
+        hashlib.sha256(body).digest(),
+    )
+
+
+def _stub_publish(monkeypatch, body: bytes) -> None:
+    monkeypatch.setattr(import_daily, "read_raw", lambda *_: body)
+    monkeypatch.setattr(import_daily, "save_daily", lambda *_: None)
+    monkeypatch.setattr(import_daily, "start", lambda *_, **__: 1)
+    monkeypatch.setattr(import_daily, "finish", lambda *_, **__: None)
+    monkeypatch.setattr(
+        import_daily,
+        "publish_fetch",
+        lambda sessions, fid, save: save(None) or True,
+    )
+
+
+def test_year_import_prints_progress_for_each_saved_day(monkeypatch, capsys, tmp_path):
+    year = 2025
+    start = date(year, 1, 1)
+    body = _year_zip(year)
+    raw = _snapshot("archive_zip", start, body)
+    _stub_publish(monkeypatch, body)
+
+    @contextmanager
+    def lock(engine, key):
+        yield _Sessions()
+
+    monkeypatch.setattr(import_daily, "job_lock", lock)
+    monkeypatch.setattr(import_daily, "_queue", lambda *_, **__: [(7, raw, False)])
+    assert import_daily.import_day(_Engine(), tmp_path, start, "archive_zip") == [7]
+    lines = capsys.readouterr().out.splitlines()
+    saved = [line for line in lines if " saved races=" in line]
+    days = (date(year + 1, 1, 1) - start).days
+    assert lines[0] == f"{start} archive_zip importing {days} days"
+    assert len(saved) == days
+    assert saved[0] == f"{start} archive_zip {start} saved races=0 1/{days}"
+    assert saved[-1] == (
+        f"{start} archive_zip {date(year, 12, 31)} saved races=0 {days}/{days}"
+    )
+
+
+def test_year_import_failure_still_raises(monkeypatch, capsys, tmp_path):
+    start = date(2025, 1, 1)
+    body = _year_zip(2025)
+    raw = _snapshot("archive_zip", start, body)
+    _stub_publish(monkeypatch, body)
+    original = import_daily.year_members
+
+    def members(payload, year):
+        for index, item in enumerate(original(payload, year)):
+            if index == 1:
+                raise ValueError("corrupt")
+            yield item
+
+    monkeypatch.setattr(import_daily, "year_members", members)
+    with pytest.raises(ValueError, match="corrupt"):
+        import_daily._publish(_Sessions(), tmp_path, start, raw, 7)
+    saved = [line for line in capsys.readouterr().out.splitlines() if " saved " in line]
+    assert saved == [f"{start} archive_zip {start} saved races=0 1/365"]
+
+
+def test_daily_import_keeps_quiet(monkeypatch, capsys, tmp_path):
+    day = date(2025, 6, 1)
+    body = b'{"programs":{"stadiums":{}}}'
+    raw = _snapshot("open_api", day, body)
+    _stub_publish(monkeypatch, body)
+    import_daily._publish(_Sessions(), tmp_path, day, raw, 3)
+    assert capsys.readouterr().out == ""
+
+
+def test_year_collect_prints_download_progress(monkeypatch, capsys, tmp_path):
+    start = date(2025, 1, 1)
+    body = b"year-zip"
+
+    @contextmanager
+    def lock(engine, key):
+        yield _Sessions()
+
+    class Fetcher:
+        def get(self, url, progress=None):
+            assert progress is not None
+            progress(0, len(body))
+            progress(len(body), len(body))
+            return FetchedBody(url, body, datetime(2026, 1, 1, tzinfo=UTC))
+
+    monkeypatch.setattr(import_daily, "job_lock", lock)
+    monkeypatch.setattr(import_daily, "start", lambda *_, **__: 1)
+    monkeypatch.setattr(import_daily, "finish", lambda *_, **__: None)
+    monkeypatch.setattr(import_daily, "_queue", lambda *_, **__: [])
+    monkeypatch.setattr(
+        import_daily,
+        "save_raw",
+        lambda *_, **__: _snapshot("archive_zip", start, body),
+    )
+    monkeypatch.setattr(import_daily, "write_metadata", lambda *_, **__: None)
+    monkeypatch.setattr(import_daily, "register_fetch", lambda *_, **__: 9)
+    monkeypatch.setattr(
+        import_daily, "_publish", lambda *_, **__: import_daily.Counts()
+    )
+    fid, counts = import_daily.collect_day(
+        _Engine(), tmp_path, start, "archive_zip", Fetcher()
+    )
+    assert fid == 9 and counts.races == 0
+    lines = capsys.readouterr().out.splitlines()
+    url = source_url("archive_zip", start)
+    assert lines[0] == f"{start} archive_zip downloading {url}"
+    assert f"{start} archive_zip download {len(body)}/{len(body)} bytes" in lines
+    assert lines[-1] == f"{start} archive_zip downloaded {len(body)} bytes"

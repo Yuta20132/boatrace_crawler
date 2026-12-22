@@ -36,3 +36,34 @@ def test_stops_after_expected_attempts(status, attempts, monkeypatch):
         with pytest.raises(httpx.HTTPStatusError):
             HttpFetcher(client, min_interval=0).get("https://example.com")
     assert len(requests) == attempts
+
+
+def test_progress_download_streams_without_calling_network():
+    body = b"abcdefghij"
+    seen = []
+
+    def respond(request):
+        return httpx.Response(200, content=body)
+
+    def progress(received, total):
+        seen.append((received, total))
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        fetched = HttpFetcher(client, min_interval=0).get(
+            "https://example.com/year.zip", progress=progress
+        )
+    assert fetched.body == body
+    assert seen[0] == (0, len(body))
+    assert seen[-1][0] == len(body)
+
+
+def test_progress_download_keeps_http_error_body():
+    def respond(request):
+        return httpx.Response(404, content=b"missing")
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        with pytest.raises(httpx.HTTPStatusError) as err:
+            HttpFetcher(client, min_interval=0).get(
+                "https://example.com/year.zip", progress=lambda *_: None
+            )
+    assert err.value.response.content == b"missing"
