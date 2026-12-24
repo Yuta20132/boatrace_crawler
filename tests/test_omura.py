@@ -31,10 +31,16 @@ def race_html(before: bool = False) -> bytes:
         TITLE
         + """<a href="/yosou/syussou.php?day=20261102&race=03"></a>
 <select name=race><option selected value=3>3R</option></select>
+<table><tr>"""
+        + "".join(
+            f'<td class="sp_waku{n}"><a href="?toban=400{n}">選手</a></td>'
+            for n in range(1, 7)
+        )
+        + """</tr></table>
 <table><tr><th>枠</th><th>選手名</th><th colspan=2>M評価(記者)</th><th>出足</th><th>伸足</th><th>回足</th></tr>"""
     )
     for n in range(1, 7):
-        html += f"""<tr><td>{n}</td><td class="sp_waku{n}"><a href="?toban=400{n}">選手</a></td>
+        html += f"""<tr><td>{n}</td><td>選手</td>
         <td>4点</td><td>{n}号機</td><td>◎</td><td>○</td><td>△</td></tr>
         <tr><td><a href="past.php?num=400{n}&day=20261102"></a></td></tr>"""
     if before:
@@ -65,7 +71,7 @@ def test_exhibition():
         (b"value=3", b"value=2"),
         (b"toban=4001", b"toban=4002"),
         (b"36.1", b"invalid"),
-        (b"<td>6</td>", b"<td>5</td>"),
+        (b"<tr><td>6</td><td>F.01</td>", b"<tr><td>5</td><td>F.01</td>"),
     ]:
         with pytest.raises(ValueError):
             parse_race(race_html().replace(old, new), DAY, 3)
@@ -81,6 +87,62 @@ def test_comments():
     for bad in ["num=4002", "day=20261103&num=4001"]:
         with pytest.raises(ValueError):
             parse_comments(COMMENTS.replace("num=4001", bad).encode(), DAY)
+    # 過去日URLが開催中の一覧を返しても、当日コメントは保存しない。
+    with pytest.raises(ValueError, match="対象日が一致しません"):
+        parse_comments(
+            COMMENTS.replace("day=20261102", "day=20261225").encode(), date(2022, 1, 1)
+        )
+
+
+def test_unmeasured_and_negative_exhibition():
+    missing = race_html().replace(b"<td>36.1</td>", "<td>測定不能</td>".encode(), 1)
+    _, rows = parse_race(missing, DAY, 3)
+    boat = next(row for row in rows if row.entry_number == 1)
+    assert boat.lap_time_sec is None and boat.turn_time_sec == 0
+    negative = race_html().replace(b"<td>0</td>", b"<td>-1.60</td>", 1)
+    _, rows = parse_race(negative, DAY, 3)
+    boat = next(row for row in rows if row.entry_number == 1)
+    assert boat.turn_time_sec == Decimal("-1.60")
+    with pytest.raises(ValueError, match="展示の数値が不正です"):
+        parse_race(race_html().replace(b"36.1", b"-10800.00", 1), DAY, 3)
+
+
+def test_rating_keyed_by_racer_when_table_drops_boat():
+    html = race_html().decode()
+    dropped = html.replace(
+        """<tr><td>1</td><td>選手</td>
+        <td>4点</td><td>1号機</td><td>◎</td><td>○</td><td>△</td></tr>
+        <tr><td><a href="past.php?num=4001&day=20261102"></a></td></tr>""",
+        "",
+        1,
+    )
+    for old, new in [(2, 1), (3, 2), (4, 3), (5, 4), (6, 5)]:
+        dropped = dropped.replace(
+            f"<tr><td>{old}</td><td>選手</td>",
+            f"<tr><td>{new}</td><td>選手</td>",
+            1,
+        )
+    ratings, exhibitions = parse_race(dropped.encode(), DAY, 3)
+    assert [(r.entry_number, r.racer_number) for r in ratings] == [
+        (2, 4002),
+        (3, 4003),
+        (4, 4004),
+        (5, 4005),
+        (6, 4006),
+    ]
+    assert sorted(e.entry_number for e in exhibitions) == [1, 2, 3, 4, 5, 6]
+    unknown = race_html().replace(b"past.php?num=4001", b"past.php?num=4999", 1)
+    with pytest.raises(ValueError, match="枠と登録番号が一致しません"):
+        parse_race(unknown, DAY, 3)
+
+
+def test_motor_zero_is_missing():
+    ratings, _ = parse_race(
+        race_html().replace("1号機".encode(), "0号機".encode(), 1), DAY, 3
+    )
+    assert ratings[0].motor_number is None
+    assert ratings[0].racer_number == 4001
+    assert [r.motor_number for r in ratings[1:]] == [2, 3, 4, 5, 6]
 
 
 def test_cli_validation():

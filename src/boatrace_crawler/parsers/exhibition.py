@@ -22,10 +22,10 @@ def cell_value(cell: Tag) -> str | None:
     value = cell.get_text(strip=True)
     if cell.img:
         raise ValueError("未確認の画像表記です")
-    # 全角ハイフンは未掲載、`--.--` は未計測の一周表示。数値0とは区別する。
+    # 全角ハイフンは未掲載、`--.--` と `未計測`・`測定不能` は未計測。数値0とは区別する。
     return (
         None
-        if value in ("", "-", "--", "--.--", "―", "－", "欠場", "未計測")
+        if value in ("", "-", "--", "--.--", "―", "－", "欠場", "未計測", "測定不能")
         else value
     )
 

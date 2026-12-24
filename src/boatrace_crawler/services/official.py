@@ -364,7 +364,14 @@ def collect_official_page(
                     ):
                         print(f"{day} {name}{race}R 未計測あり")
                 elif page == "omura_comments":
-                    comments = parse_comments(body, day)
+                    try:
+                        comments = parse_comments(body, day)
+                    except ValueError as exc:
+                        # 過去日URLが開催中の一覧を返す。当日コメントは保存しない。
+                        if str(exc) != "対象日が一致しません":
+                            raise
+                        comments = []
+                        print(f"{day} 大村 対象日のコメントなし")
                     save_comments(session, day, fid, comments)
                     if not comments:
                         status = "no_event"
