@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
+from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
 
 from bs4 import BeautifulSoup, Tag
@@ -15,7 +16,7 @@ from boatrace_crawler.parsers.open_api.models import JST
 class Rating:
     entry_number: int
     racer_number: int
-    motor_number: int
+    motor_number: int | None
     motor_rating: str | None
     acceleration_rating: str | None
     straight_rating: str | None
@@ -66,6 +67,27 @@ def _number(row: Tag, selector: str, day: date | None = None) -> int:
     return int(values[0])
 
 
+def _motor_number(cell: Tag) -> int | None:
+    text = cell.get_text(strip=True)
+    if not text.endswith("号機"):
+        raise ValueError("機番が不正です")
+    raw = text.removesuffix("号機")
+    if not raw.isdecimal():
+        raise ValueError("機番が不正です")
+    motor = int(raw)
+    # 画面の `0号機` は機番未掲載。番組の機番で埋めない。
+    return None if motor == 0 else motor
+
+
+def _exhibition_time(value: str | None) -> Decimal | None:
+    # まわり足などに掲載された負の計測値はそのまま残す。桁外れの値は数値として扱わない。
+    if value is None:
+        return None
+    if not re.fullmatch(r"-?[0-9]{1,3}(?:\.[0-9]{1,3})?", value):
+        raise ValueError("展示の数値が不正です")
+    return Decimal(value)
+
+
 def parse_race(
     body: bytes, day: date, race: int
 ) -> tuple[list[Rating], list[Exhibition]]:
@@ -77,29 +99,34 @@ def parse_race(
         "a", href=f"/yosou/syussou.php?day={day:%Y%m%d}&race={race:02d}"
     ):
         raise ValueError("開催日またはR番号が一致しません")
+    entries = {}
+    for n in range(1, 7):
+        racer = _number(doc, f'td.sp_waku{n} a[href*="toban="]')
+        if racer in entries:
+            raise ValueError("枠と登録番号が一致しません")
+        entries[racer] = n
     ratings = []
+    seen = set()
     rows = _rows(doc, "枠 選手名 M評価(記者) 出足 伸足 回足")
     for row, detail in zip(rows[::2], rows[1::2], strict=True):
-        lane, _, score, motor, *marks = row.select("td")
+        _, _, score, motor, *marks = row.select("td")
         if len(marks) != 3:
             raise ValueError("機力評価の列数が不正です")
-        n = int(lane.get_text(strip=True))
+        # 評価表の枠は欠落時に振り直されるため、登録番号で出走表の枠へ結合する。
         racer = _number(detail, 'a[href*="past.php?"]', day)
-        if racer != _number(doc, f'td.sp_waku{n} a[href*="toban="]'):
+        if racer not in entries or racer in seen:
             raise ValueError("枠と登録番号が一致しません")
+        seen.add(racer)
         ratings.append(
             Rating(
-                n,
+                entries[racer],
                 racer,
-                int(motor.get_text(strip=True).removesuffix("号機")),
+                _motor_number(motor),
                 _cell(score),
                 *map(_cell, marks),
             )
         )
-    if (
-        sorted(r.entry_number for r in ratings) != list(range(1, 7))
-        or len({r.racer_number for r in ratings}) != 6
-    ):
+    if not ratings or len({r.entry_number for r in ratings}) != len(ratings):
         raise ValueError("機力評価の枠または登録番号が不正です")
     # 展示前は機力のみ公開し、見出し変更による解析失敗と区別する。
     if "展示航走終了後から開始" in doc.get_text():
@@ -124,9 +151,9 @@ def parse_race(
         exhibitions.append(
             Exhibition(
                 int(lane),
-                _decimal(lap),
-                _decimal(turn),
-                _decimal(straight),
+                _exhibition_time(lap),
+                _exhibition_time(turn),
+                _exhibition_time(straight),
                 start,
                 rating,
                 maximum,
