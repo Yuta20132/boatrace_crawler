@@ -284,7 +284,9 @@ def test_missing_odds_table_without_cancel_still_fails():
 
 def test_saved_official_odds_pages():
     ok = parse_odds(
-        gzip.decompress((FIXTURES / "stadium07-gamagori-odds3t-r5.html.gz").read_bytes()),
+        gzip.decompress(
+            (FIXTURES / "stadium07-gamagori-odds3t-r5.html.gz").read_bytes()
+        ),
         SAVED_DAY,
         7,
         5,
