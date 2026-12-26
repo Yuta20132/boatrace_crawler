@@ -1,9 +1,11 @@
+import gzip
 import os
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from itertools import combinations, permutations
+from pathlib import Path
 
 import pytest
 from sqlalchemy import text
@@ -23,6 +25,8 @@ from boatrace_crawler.services.import_daily import import_day
 
 DAY = date(2026, 9, 10)
 LANES = range(1, 7)
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+SAVED_DAY = date(2026, 12, 26)
 
 
 def matrix(label, size, ordered, raw):
@@ -239,6 +243,66 @@ def test_resume_and_replay(db, tmp_path, monkeypatch):
             )
     assert runner.invoke(app, args + ["--page", "oddsk", "--force"]).exit_code == 0
     assert len(calls) == 7
+
+
+def cancelled_page(*, cancel=True, postponed=True, race=12):
+    selected = "".join(
+        (
+            f'<th><a href="odds3t?rno={n}&jcd=10&hd=20261226">{n}R</a></th>'
+            if n == race
+            else f'<th class="is-thColor2"><a href="odds3t?rno={n}&jcd=10&hd=20261226">{n}R</a></th>'
+        )
+        for n in range(1, 13)
+    )
+    tab = "順延" if postponed else "３日目"
+    notice = (
+        '<h3 class="title12_title is-type1">※ 該当レースは中止になりました。</h3>'
+        if cancel
+        else ""
+    )
+    return (
+        f'<li class="is-active2"><span class="tab2_inner">12月26日<span>{tab}</span></span></li>'
+        f"<table><tr>{selected}</tr></table><h3>3連単オッズ</h3>{notice}"
+    ).encode()
+
+
+def test_cancelled_odds_page_is_not_a_parse_failure():
+    snapshot = parse_odds(cancelled_page(), SAVED_DAY, 10, 12)
+    assert snapshot.cancelled is True
+    assert snapshot.entries == []
+    assert snapshot.is_closing is None
+    early = parse_odds(cancelled_page(postponed=False), SAVED_DAY, 10, 12)
+    assert early.cancelled is True and early.entries == []
+
+
+def test_missing_odds_table_without_cancel_still_fails():
+    with pytest.raises(ValueError, match="オッズ表を特定できません"):
+        parse_odds(cancelled_page(cancel=False), SAVED_DAY, 10, 12)
+    with pytest.raises(ValueError, match="オッズ表を特定できません"):
+        parse_odds(cancelled_page(cancel=False, postponed=True), SAVED_DAY, 10, 12)
+
+
+def test_saved_official_odds_pages():
+    ok = parse_odds(
+        gzip.decompress(
+            (FIXTURES / "stadium07-gamagori-odds3t-r5.html.gz").read_bytes()
+        ),
+        SAVED_DAY,
+        7,
+        5,
+    )
+    assert ok.cancelled is False
+    assert len(ok.entries) == 120
+    assert ok.is_closing is True
+    cancelled_body = gzip.decompress(
+        (FIXTURES / "stadium10-mikuni-odds3t-r12-cancelled.html.gz").read_bytes()
+    )
+    cancelled = parse_odds(cancelled_body, SAVED_DAY, 10, 12)
+    assert cancelled.cancelled is True
+    assert cancelled.entries == []
+    stripped = cancelled_body.replace("※ 該当レースは中止になりました。".encode(), b"")
+    with pytest.raises(ValueError, match="オッズ表を特定できません"):
+        parse_odds(stripped, SAVED_DAY, 10, 12)
 
 
 def test_active_race_with_unsold_links():

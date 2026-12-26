@@ -58,6 +58,20 @@ def live_fetch(session: Session, rid: int, page: str, at: datetime) -> int | Non
     )
 
 
+def no_event_fetch(session: Session, rid: int, page: str) -> int | None:
+    # 中止でオッズが無い画面。親行を作らず、公開済みの取得履歴で再取得を止める。
+    return session.scalar(
+        text("""SELECT a.fetch_id FROM collection_attempts a
+      JOIN source_fetches f ON f.id=a.fetch_id
+      JOIN races r ON r.id=:rid
+      WHERE a.source_kind=:page AND a.target_date=r.race_date
+        AND a.stadium_number=r.stadium_number AND a.race_number=r.race_number
+        AND a.status='no_event' AND f.available_at_utc IS NOT NULL
+      ORDER BY f.fetched_at_utc DESC, a.fetch_id DESC LIMIT 1"""),
+        dict(rid=rid, page=page),
+    )
+
+
 def existing(
     session: Session, rid: int, page: str, slot: datetime | None, close: datetime | None
 ) -> int | None:
@@ -81,6 +95,8 @@ def save_odds(
     slot: datetime | None,
     close: datetime | None,
 ) -> None:
+    if snapshot.cancelled:
+        raise ValueError("中止レースのオッズ観測は保存しません")
     if (
         session.scalar(
             text("SELECT source_kind FROM source_fetches WHERE id=:fid"), dict(fid=fid)

@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
@@ -7,6 +7,7 @@ from boatrace_crawler.clients.official import STADIUM_PAGES
 from boatrace_crawler.jobs.select import RaceClock, exhibition_page_keys, missed_slots
 from boatrace_crawler.odds_types import PAGES
 from boatrace_crawler.repositories.odds import deadline, targets
+from boatrace_crawler.services.collect_odds import OFFSETS
 
 
 def racing_stadiums(session: Session, day: date) -> list[int]:
@@ -98,6 +99,16 @@ def _clock(
             params,
         )
     )
+    cancelled_pages = set(
+        session.scalars(
+            text("""SELECT a.source_kind FROM collection_attempts a
+        JOIN source_fetches f ON f.id=a.fetch_id
+        WHERE a.target_date=:day AND a.stadium_number=:stadium AND a.race_number=:race
+          AND a.status='no_event' AND f.available_at_utc IS NOT NULL"""),
+            {"day": day, "stadium": stadium, "race": race},
+        )
+    )
+    closing_pages |= cancelled_pages
     scheduled_slots = {
         (page, slot)
         for page, slot in session.execute(
@@ -108,6 +119,12 @@ def _clock(
             params,
         )
     }
+    if close:
+        scheduled_slots.update(
+            (page, close - timedelta(minutes=minutes))
+            for page in cancelled_pages
+            for minutes in OFFSETS
+        )
     return RaceClock(
         race_id,
         day,

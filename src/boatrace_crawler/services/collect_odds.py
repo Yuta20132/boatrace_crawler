@@ -9,7 +9,13 @@ from boatrace_crawler.clients.base import HttpFetcher
 from boatrace_crawler.clients.official import odds_url
 from boatrace_crawler.parsers.odds import parse_odds
 from boatrace_crawler.repositories.attempts import finish, start
-from boatrace_crawler.repositories.odds import Target, deadline, existing, save_odds
+from boatrace_crawler.repositories.odds import (
+    Target,
+    deadline,
+    existing,
+    no_event_fetch,
+    save_odds,
+)
 from boatrace_crawler.services.collect_raw import collect_odds
 from boatrace_crawler.services.locking import job_lock
 from boatrace_crawler.services.publication import publish_fetch, register_fetch
@@ -61,6 +67,9 @@ def collect_page(
                 cached = existing(session, target.id, page, slot, close)
                 if cached:
                     return cached, 0
+                recorded = no_event_fetch(session, target.id, page)
+                if recorded:
+                    return recorded, 0
             attempt = start(session, page, day, f"{mode}:{stadium:02d}:{race}R", url)
             session.execute(
                 text(
@@ -78,6 +87,16 @@ def collect_page(
             body = read_raw(root, raw)
             size = len(body)
             snapshot = parse_odds(body, day, stadium, race, page)
+            if snapshot.cancelled:
+                # 公式収集の未掲載と同じく、原文は公開し観測行は作らない。
+                def save_cancelled(session: Session) -> None:
+                    finish(session, attempt, "no_event", fid=fid, http=http, size=size)
+
+                if publish_fetch(sessions, fid, save_cancelled):
+                    return fid, 0
+                with sessions.begin() as session:
+                    finish(session, attempt, "skipped", fid=fid, size=size)
+                return fid, 0
             if snapshot.is_closing is not (mode == "closing"):
                 raise ValueError(f"{mode} とオッズの発売状態が一致しません")
             received = raw.fetched_at_utc.astimezone(UTC).replace(tzinfo=None)
