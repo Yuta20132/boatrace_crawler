@@ -1,10 +1,13 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 from typer.testing import CliRunner
 
 from boatrace_crawler.cli import app
 from boatrace_crawler.jobs.backup import restore_database
+from boatrace_crawler.jobs.query import last_open_api_available
 from boatrace_crawler.jobs.runner import OverlapError, job_lock
 from boatrace_crawler.jobs.select import (
     RaceClock,
@@ -65,6 +68,144 @@ def test_operating_hours():
     assert in_operating_hours(datetime(2026, 12, 21, 6, 0))
     assert in_operating_hours(datetime(2026, 12, 21, 23, 59))
     assert not in_operating_hours(datetime(2026, 12, 21, 5, 59))
+
+
+def _fetch_session():
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(
+            text("""CREATE TABLE source_fetches (
+            id INTEGER PRIMARY KEY,
+            source_kind TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            fetched_at_utc TEXT NOT NULL,
+            available_at_utc TEXT,
+            raw_path TEXT NOT NULL UNIQUE,
+            body_sha256 BLOB NOT NULL
+        )""")
+        )
+        connection.execute(
+            text("""CREATE TABLE race_programs (
+            race_id INTEGER NOT NULL,
+            fetch_id INTEGER NOT NULL
+        )""")
+        )
+    return engine
+
+
+def _insert_fetch(
+    connection,
+    fetch_id: int,
+    *,
+    source: str,
+    folder: str,
+    available: str | None,
+) -> None:
+    connection.execute(
+        text("""INSERT INTO source_fetches
+        (id, source_kind, source_url, fetched_at_utc, available_at_utc, raw_path, body_sha256)
+        VALUES (:id, :source, :url, :fetched, :available, :path, :sha)"""),
+        {
+            "id": fetch_id,
+            "source": source,
+            "url": f"https://example.invalid/{source}/{folder}/{fetch_id}",
+            "fetched": available or "2026-12-26 11:40:00",
+            "available": available,
+            "path": f"{source}/{folder}/{fetch_id}.json.gz",
+            "sha": b"\x00" * 32,
+        },
+    )
+
+
+def _as_naive(value):
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None)
+    return datetime.fromisoformat(value)
+
+
+def test_unchanged_open_api_fetch_counts_as_available():
+    # 番組行は変更時だけ残る。後続の公開済み取得も更新として扱う。
+    engine = _fetch_session()
+    day = date(2026, 12, 26)
+    with engine.begin() as connection:
+        _insert_fetch(
+            connection,
+            123076,
+            source="open_api",
+            folder="2026-12-26",
+            available="2026-12-26 11:30:13",
+        )
+        connection.execute(text("INSERT INTO race_programs VALUES (1, 123076)"))
+        _insert_fetch(
+            connection,
+            123222,
+            source="open_api",
+            folder="2026-12-26",
+            available="2026-12-26 11:40:12",
+        )
+        _insert_fetch(
+            connection,
+            126105,
+            source="open_api",
+            folder="2026-12-26",
+            available="2026-12-26 14:50:14",
+        )
+        _insert_fetch(
+            connection,
+            1,
+            source="open_api",
+            folder="2026-12-25",
+            available="2026-12-26 14:55:00",
+        )
+        _insert_fetch(
+            connection,
+            2,
+            source="odds3t",
+            folder="2026-12-26",
+            available="2026-12-26 14:51:00",
+        )
+        _insert_fetch(
+            connection,
+            3,
+            source="open_api",
+            folder="2026-12-26",
+            available=None,
+        )
+    with Session(engine) as session:
+        last = _as_naive(last_open_api_available(session, day))
+    assert last == datetime(2026, 12, 26, 14, 50, 14)
+    now = datetime(2026, 12, 26, 14, 55, 12)
+    assert now - last <= timedelta(minutes=20)
+
+
+def test_open_api_stall_uses_last_published_fetch():
+    engine = _fetch_session()
+    day = date(2026, 12, 26)
+    with engine.begin() as connection:
+        _insert_fetch(
+            connection,
+            123076,
+            source="open_api",
+            folder="2026-12-26",
+            available="2026-12-26 11:30:13",
+        )
+        connection.execute(text("INSERT INTO race_programs VALUES (1, 123076)"))
+        _insert_fetch(
+            connection,
+            123222,
+            source="open_api",
+            folder="2026-12-26",
+            available=None,
+        )
+    with Session(engine) as session:
+        last = _as_naive(last_open_api_available(session, day))
+        missing = _as_naive(last_open_api_available(session, date(2026, 12, 27)))
+    assert last == datetime(2026, 12, 26, 11, 30, 13)
+    now = datetime(2026, 12, 26, 11, 55, 11)
+    assert now - last > timedelta(minutes=20)
+    assert missing is None
 
 
 def test_overlap_lock(tmp_path):

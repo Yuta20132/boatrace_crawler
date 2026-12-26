@@ -13,6 +13,7 @@ from boatrace_crawler.clients.base import FetchedBody
 from boatrace_crawler.clients.open_api import daily_url
 from boatrace_crawler.config import DatabaseSettings
 from boatrace_crawler.database import make_engine, make_sessions
+from boatrace_crawler.jobs.query import last_open_api_available
 from boatrace_crawler.repositories.daily import pre_race_observations, seed_stadiums
 from boatrace_crawler.services import import_daily
 from boatrace_crawler.services.import_daily import import_day
@@ -165,6 +166,8 @@ def test_versions_and_prediction(db, tmp_path):
             ),
             {"r": rid},
         ).all() == [(ids[2], 100), (ids[3], 110)]
+        # 5回取り込みのうち番組版は1件。監視は最新の公開時刻を使う。
+        assert last_open_api_available(s, day) == times[-1].replace(tzinfo=None)
         assert not any(
             pre_race_observations(s, rid, times[0] - timedelta(microseconds=1)).values()
         )
