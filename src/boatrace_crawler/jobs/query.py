@@ -197,10 +197,10 @@ def previous_day_gaps(engine: Engine, day: date, now: datetime) -> dict[str, int
 
 
 def last_open_api_available(session: Session, day: date) -> datetime | None:
+    # 番組は変更時だけ追記する。変更のない成功取得も公開済みなら更新とみなす。
     return session.scalar(
-        text("""SELECT MAX(f.available_at_utc) FROM source_fetches f
-        WHERE f.source_kind='open_api' AND f.available_at_utc IS NOT NULL
-        AND EXISTS(SELECT 1 FROM race_programs p JOIN races r ON r.id=p.race_id
-          WHERE p.fetch_id=f.id AND r.race_date=:day)"""),
-        {"day": day},
+        text("""SELECT MAX(available_at_utc) FROM source_fetches
+        WHERE source_kind='open_api' AND available_at_utc IS NOT NULL
+        AND raw_path LIKE :path"""),
+        {"path": f"open_api/{day.isoformat()}/%"},
     )

@@ -165,7 +165,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli job realtime
 - `realtime` は `collect-odds --mode scheduled` と同じく、予定枠の60秒を過ぎた倍率を現在値で埋めません。欠測は `check-previous` と `monitor` が件数で示します。
 - 丸亀（15）は場公式の独自展示収集が未対応のため、全国公式の直前・結果・オッズだけを対象にします。
 - バックアップの復元先は `DB_NAME` と別の専用スキーマにし、事前に空で作成します。ダンプは Git に含めません。
-- `monitor` はジョブログの連続失敗、開催時間中の当日 Open API 更新、原文とバックアップ先の空き容量を見ます。`MONITOR_MIN_FREE_MB` は環境のディスクに合わせて設定します。未設定なら監視は失敗します。
+- `monitor` はジョブログの連続失敗、開催時間中の当日 Open API 更新、原文とバックアップ先の空き容量を見ます。Open API の更新は、当日フォルダの公開済み取得（`source_fetches.available_at_utc`）の最新時刻で見ます。番組行は変更時だけ追記するため、変更のない成功取得も更新に含めます。公開済みの取得が `MONITOR_STALL_MINUTES`（既定20分）より古いとき、または当日の公開がまだないときに失敗します。`MONITOR_MIN_FREE_MB` は環境のディスクに合わせて設定します。未設定なら監視は失敗します。
 - 接続先スキーマ（既定は `boatrace`）に開催年を分けず書き込みます。2027年以降も同じスキーマを使います。
 - 手順書の配置案では原文を HDD 側へ置く例として `HOST_DATA_DIR=/data/boatrace` があります。実際のマウントと共有 MySQL の保存先は環境で確認してください。機材の CPU や容量の数値要件はリポジトリでは定めません。
 
