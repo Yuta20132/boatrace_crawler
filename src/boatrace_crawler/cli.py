@@ -187,6 +187,9 @@ def inspect_odds(
     if print_json:
         typer.echo(snapshot.model_dump_json(indent=2))
         return
+    if snapshot.cancelled:
+        typer.echo(f"{day} 場{stadium:02d} {race}R cancelled")
+        return
     typer.echo(
         f"{day} 場{stadium:02d} {race}R entries={len(snapshot.entries)} "
         f"numeric={sum(e.odds is not None or getattr(e, 'minimum_odds', None) is not None for e in snapshot.entries)} is_closing={snapshot.is_closing} updated={snapshot.source_updated_at_utc}"

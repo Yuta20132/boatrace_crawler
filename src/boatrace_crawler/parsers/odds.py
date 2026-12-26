@@ -72,6 +72,8 @@ class OddsSnapshot(BaseModel):
     source_updated_at_utc: datetime | None
     is_closing: bool | None
     entries: list[Trifecta | OtherOdds]
+    # 中止告知でオッズ表が無い画面。観測行は作らない。
+    cancelled: bool = False
 
 
 def _identity(
@@ -210,6 +212,13 @@ def _table(table: Tag, bet: Bet) -> list[Trifecta | OtherOdds]:
     return entries
 
 
+def _cancelled(soup: BeautifulSoup) -> bool:
+    # 全国公式オッズ画面の中止告知。日タブの順延だけでは判定しない。
+    return "該当レースは中止になりました" in normalize(
+        "NFKC", soup.get_text(" ", strip=True)
+    )
+
+
 def parse_odds(
     body: bytes, day: date, stadium: int, race: int, page: str = "odds3t"
 ) -> OddsSnapshot:
@@ -218,6 +227,13 @@ def parse_odds(
     _identity(soup, day, stadium, race, page)
     tables = soup.select("table:has(.oddsPoint)")
     if page not in PAGES or len(tables) != len(PAGES[page]):
+        if page in PAGES and not tables and _cancelled(soup):
+            return OddsSnapshot(
+                source_updated_at_utc=None,
+                is_closing=None,
+                entries=[],
+                cancelled=True,
+            )
         raise ValueError("オッズ表を特定できません")
     entries = []
     for table, bet in zip(tables, PAGES[page], strict=True):
