@@ -1,3 +1,4 @@
+import gzip
 import os
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -283,7 +284,7 @@ def test_missing_odds_table_without_cancel_still_fails():
 
 def test_saved_official_odds_pages():
     ok = parse_odds(
-        (FIXTURES / "stadium07-gamagori-odds3t-r5.html").read_bytes(),
+        gzip.decompress((FIXTURES / "stadium07-gamagori-odds3t-r5.html.gz").read_bytes()),
         SAVED_DAY,
         7,
         5,
@@ -291,16 +292,13 @@ def test_saved_official_odds_pages():
     assert ok.cancelled is False
     assert len(ok.entries) == 120
     assert ok.is_closing is True
-    cancelled = parse_odds(
-        (FIXTURES / "stadium10-mikuni-odds3t-r12-cancelled.html").read_bytes(),
-        SAVED_DAY,
-        10,
-        12,
+    cancelled_body = gzip.decompress(
+        (FIXTURES / "stadium10-mikuni-odds3t-r12-cancelled.html.gz").read_bytes()
     )
+    cancelled = parse_odds(cancelled_body, SAVED_DAY, 10, 12)
     assert cancelled.cancelled is True
     assert cancelled.entries == []
-    stripped = (FIXTURES / "stadium10-mikuni-odds3t-r12-cancelled.html").read_bytes()
-    stripped = stripped.replace("※ 該当レースは中止になりました。".encode(), b"")
+    stripped = cancelled_body.replace("※ 該当レースは中止になりました。".encode(), b"")
     with pytest.raises(ValueError, match="オッズ表を特定できません"):
         parse_odds(stripped, SAVED_DAY, 10, 12)
 
