@@ -11,10 +11,10 @@ from boatrace_crawler.jobs.collect import (
     fetch_stadium_pages,
     stadium_morning_keys,
 )
+from boatrace_crawler.jobs.previous import check_previous_day
 from boatrace_crawler.jobs.query import (
     general_grade,
     meeting_registered,
-    previous_day_gaps,
     racing_stadiums,
 )
 from boatrace_crawler.jobs.runner import JobReport
@@ -54,7 +54,8 @@ def check_previous(report: JobReport) -> None:
     day = today_jst() - timedelta(days=1)
     report.day = day
     with crawl_runtime() as (engine, _root, _fetcher):
-        gaps = previous_day_gaps(engine, day, now_utc())
+        check = check_previous_day(engine, day, now_utc())
+    gaps = check.counts
     detail = " ".join(f"{key}={value}" for key, value in gaps.items())
     status = (
         "failed"
@@ -71,6 +72,10 @@ def check_previous(report: JobReport) -> None:
         status=status,
         detail=detail,
     )
+    for gap in check.gaps:
+        report.add(
+            stadium=gap.stadium, race=gap.race, status="failed", detail=gap.detail
+        )
 
 
 def morning_program(report: JobReport) -> None:

@@ -5,7 +5,6 @@ from sqlalchemy.orm import Session
 
 from boatrace_crawler.clients.official import STADIUM_PAGES
 from boatrace_crawler.jobs.select import RaceClock, exhibition_page_keys, missed_slots
-from boatrace_crawler.odds_types import PAGES
 from boatrace_crawler.repositories.odds import deadline, targets
 from boatrace_crawler.services.collect_odds import OFFSETS
 
@@ -193,51 +192,6 @@ def missed_odds(
         for slot in missed_slots(race.close, now, have):
             missed.append((race.stadium, race.race, slot))
     return missed
-
-
-def previous_day_gaps(engine: Engine, day: date, now: datetime) -> dict[str, int]:
-    with engine.connect() as connection:
-        session = Session(bind=connection)
-        races = session.scalar(
-            text("SELECT COUNT(*) FROM races WHERE race_date=:day"), {"day": day}
-        )
-        missing_results = session.scalar(
-            text("""SELECT COUNT(*) FROM races r WHERE r.race_date=:day
-        AND NOT EXISTS(SELECT 1 FROM race_results rr JOIN source_fetches f ON f.id=rr.fetch_id
-          WHERE rr.race_id=r.id AND f.available_at_utc IS NOT NULL
-          AND rr.result_status IN ('finished','void','cancelled'))"""),
-            {"day": day},
-        )
-        missing_closing = session.scalar(
-            text("""SELECT COUNT(*) FROM races r WHERE r.race_date=:day
-        AND NOT EXISTS(SELECT 1 FROM odds_snapshots o JOIN source_fetches f ON f.id=o.fetch_id
-          WHERE o.race_id=r.id AND o.page_kind='odds3t' AND o.is_closing=1
-          AND f.available_at_utc IS NOT NULL)"""),
-            {"day": day},
-        )
-        unpublished = session.scalar(
-            text(
-                "SELECT COUNT(*) FROM source_fetches WHERE available_at_utc IS NULL AND raw_path LIKE :part"
-            ),
-            {"part": f"%/{day.isoformat()}/%"},
-        )
-        duplicate_races = session.scalar(
-            text("""SELECT COUNT(*) FROM (
-          SELECT race_date, stadium_number, race_number FROM races
-          WHERE race_date=:day GROUP BY race_date, stadium_number, race_number HAVING COUNT(*)>1
-        ) d"""),
-            {"day": day},
-        )
-    missed = missed_odds(engine, day, now)
-    return {
-        "races": int(races or 0),
-        "missing_results": int(missing_results or 0),
-        "missing_closing": int(missing_closing or 0),
-        "unpublished": int(unpublished or 0),
-        "duplicate_races": int(duplicate_races or 0),
-        "missed_odds": len(missed),
-        "pages": len(PAGES),
-    }
 
 
 def last_open_api_available(session: Session, day: date) -> datetime | None:

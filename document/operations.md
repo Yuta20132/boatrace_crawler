@@ -152,7 +152,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli job realtime
 | 日本時間 | ジョブ | 内容 |
 |---|---|---|
 | 01:00 | `daily-previous` | 前日の Open API 再取得、未確定の公式結果、未公開の締切時オッズ |
-| 02:00 | `check-previous` | 前日の結果・締切時オッズ欠損、重複、未公開原文。取り逃した締切前オッズは欠測件数のみ |
+| 02:00 | `check-previous` | 前日の結果・締切時オッズ欠損、重複、未解消の未公開原文。取り逃した締切前オッズは欠測件数のみ |
 | 03:00 | `backup` | `mysqldump` と `BACKUP_VERIFY_DB` への復元、テーブル件数の照合 |
 | 05:00 | `morning-program` | 当日出走表・開催日程・特記・得点率。開催日程は全場で1回取得し、一般戦の特記・得点率は省略 |
 | 05:30 | `morning-detail` | 前検と公開済みコメント・機力。未登録の節があれば開催日程を先に取得 |
@@ -166,6 +166,8 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli job realtime
 - 全国公式サイトは1応答に約8〜11秒かかります。`realtime` は予定オッズ（3連単を優先）、展示、締切後の順に処理します。締切まで11秒未満なら予定取得を始めず、締切後に届いた予定取得は `missed_slot` として欠測にします。
 - `realtime` の締切時オッズは締切1分後から取得します。締切から15分未満に発売中の表示が返った場合は `not_closed_yet` として次回以降に再取得し、同じレースの残りの画面も次回に回します。15分以降も発売中なら失敗です。`missed_slot` と `not_closed_yet` は原文を公開し、観測行を作らずに `collection_attempts.status=skipped` と理由を記録します。手動の `collect-odds` と `daily-previous` は従来どおり失敗にします。
 - `realtime` の結果確認は締切6分後から始め、未掲載なら2分おき、締切30分以降は10分おきに再確認します。
+- `check-previous` は、公開済みの `race_programs.day_label`（中止・順延）、`race_conditions.race_status` / `is_cancelled`、`race_results.result_status`（cancelled / postponed）、またはオッズ画面の `no_event` で中止・順延が記録されたレースを、結果と締切時オッズの欠損に数えません。観測は取得元ごとの最新版を使い、確定結果（finished / void）があるレースは対象外にしません。該当件数は `cancelled_races` に出します。
+- `check-previous` の `unpublished` は、未公開原文が残る対象を1件ずつ数えます。同じ対象の後続の取得が公開済みなら `recovered` に数えます（`missed_slot` と `not_closed_yet` の見送りは除きます）。締切時オッズは、同じ画面の締切時オッズか中止の記録があれば解消とみなします。締切前の予定オッズの失敗は `scheduled_odds_failed` に件数だけ残します。残った欠損は、場・R・取得元・fetch_id・対象・失敗理由を1件ずつログに出します。
 - 丸亀（15）は場公式の独自展示収集が未対応のため、全国公式の直前・結果・オッズだけを対象にします。
 - バックアップの復元先は `DB_NAME` と別の専用スキーマにし、事前に空で作成します。ダンプは Git に含めません。ダンプと復元はストリームで処理します。MariaDB クライアントでは自己署名証明書の共有 MySQL 8 に接続できるよう、TLS 暗号化を残して証明書の検証だけを外します。`mysqldump` や `mysql` が失敗したときは、パスワードを伏せた標準エラーをジョブログに残します。
 - `monitor` はジョブログの連続失敗、開催時間中の当日 Open API 更新、原文とバックアップ先の空き容量を見ます。Open API の更新は、当日フォルダの公開済み取得（`source_fetches.available_at_utc`）の最新時刻で見ます。番組行は変更時だけ追記するため、変更のない成功取得も更新に含めます。公開済みの取得が `MONITOR_STALL_MINUTES`（既定20分）より古いとき、または当日の公開がまだないときに失敗します。`MONITOR_MIN_FREE_MB` は環境のディスクに合わせて設定します。未設定なら監視は失敗します。
