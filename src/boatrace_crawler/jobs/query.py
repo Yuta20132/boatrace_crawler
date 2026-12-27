@@ -160,6 +160,14 @@ def _clock(
             for page in cancelled_pages
             for minutes in OFFSETS
         )
+    result_checked_at = None
+    if close and now >= close and not result_ready:
+        result_checked_at = session.scalar(
+            text("""SELECT MAX(started_at_utc) FROM collection_attempts
+        WHERE source_kind='raceresult' AND target_date=:day
+          AND stadium_number=:stadium AND race_number=:race"""),
+            {"day": day, "stadium": stadium, "race": race},
+        )
     return RaceClock(
         race_id,
         day,
@@ -172,6 +180,7 @@ def _clock(
         result_ready,
         closing_pages,
         scheduled_slots,
+        result_checked_at,
     )
 
 

@@ -15,7 +15,7 @@ from boatrace_crawler.jobs.select import (
     morning_detail_page_keys,
 )
 from boatrace_crawler.repositories.odds import Target
-from boatrace_crawler.services.collect_odds import collect_page
+from boatrace_crawler.services.collect_odds import OddsDeferred, collect_page
 from boatrace_crawler.services.import_daily import collect_day
 from boatrace_crawler.services.official import (
     collect_meeting_schedules,
@@ -147,10 +147,15 @@ def fetch_odds(
     target: Target,
     page: str,
     mode: str,
-) -> None:
+    *,
+    realtime: bool = False,
+) -> str | None:
+    """取得を見送り扱いにした場合はその理由を返す。"""
     started = time.monotonic()
     try:
-        fid, count = collect_page(engine, root, fetcher, target, page, mode)
+        fid, count = collect_page(
+            engine, root, fetcher, target, page, mode, realtime=realtime
+        )
         if fid is None:
             report.add(
                 stadium=target.stadium,
@@ -159,7 +164,7 @@ def fetch_odds(
                 detail=f"{page} {mode} out_of_window",
                 elapsed_ms=int((time.monotonic() - started) * 1000),
             )
-            return
+            return "out_of_window"
         report.add(
             stadium=target.stadium,
             race=target.race,
@@ -169,8 +174,19 @@ def fetch_odds(
             detail=f"{page} {mode} fetch_id={fid}",
             elapsed_ms=int((time.monotonic() - started) * 1000),
         )
+    except OddsDeferred as exc:
+        report.add(
+            stadium=target.stadium,
+            race=target.race,
+            fetched=1,
+            status="skipped",
+            detail=f"{page} {mode} {exc.reason} fetch_id={exc.fid}",
+            elapsed_ms=int((time.monotonic() - started) * 1000),
+        )
+        return exc.reason
     except (OSError, EOFError, ValueError, SQLAlchemyError, httpx.HTTPError) as exc:
         _fail(report, target.stadium, target.race, started, exc)
+    return None
 
 
 def fetch_stadium_pages(
