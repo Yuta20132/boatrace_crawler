@@ -118,7 +118,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-period
 
 - `all` は出走表 `racelist`、直前 `beforeinfo`、結果 `raceresult` の3画面です。単独指定もできます。R省略時は1〜12R、未判定のみの場合は登録済みのレースが対象です。期間指定では成功済みの画面をスキップし、`--force` で再取得します。
 - 出走表の見出しクラス `is-SGa` / `is-G1a` / `is-G1b` / `is-G2b` / `is-G3b` / `is-ippan` は [APIコード表](https://github.com/boatraceopenapi/api/blob/gh-pages/docs/v1/codes.md) のグレードコードへ変換し、`race_programs.grade_number` と節の `grade_number` に保存します。級別 `A1`〜`B2` と支部・出身地の表示も同コード表の番号にします。月間日程の色は凡例が `SG・PG1` と `G1・G2` をまとめるため、一意な `一般` と `G3` だけコード化します。凡例のオールレディース・ヴィーナスシリーズ・ルーキーシリーズ・マスターズリーグは `meeting_type` に残します。
-- 節単位はRを省略し、月間日程 `meeting_schedule` または初日の分かる出走表の登録後に、前検 `rankingmotor`、得点率 `pointrank`、告知 `information` を個別指定します。前検は取得済みの節をスキップします。欠場・帰郷は日付・R・登録番号を照合できる場合のみ反映します。風向は公式の画像クラスも保持します。
+- 節単位はRを省略し、月間日程 `meeting_schedule` または初日の分かる出走表の登録後に、前検 `rankingmotor`、得点率 `pointrank`、告知 `information` を個別指定します。前検は取得済みの節をスキップします。一般戦でタブが無くデータなしと明示された `pointrank`・`information` は `no_event` として記録します。欠場・帰郷は日付・R・登録番号を照合できる場合のみ反映します。風向は公式の画像クラスも保持します。
 - `collect-period` は適用年と前期1・後期2を指定します。LZHの展開にはmacOSのtarまたはLinuxのbsdtar（Docker同梱）が必要です。開催日のない期別資料は適用期で管理します。
 - どちらのコマンドも同じ対象を指定して `--metadata 原文の.meta.json` で単一画面・ファイルを再処理できます。取得IDと初回公開時刻を維持します。
 
@@ -154,8 +154,8 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli job realtime
 | 01:00 | `daily-previous` | 前日の Open API 再取得、未確定の公式結果、未公開の締切時オッズ |
 | 02:00 | `check-previous` | 前日の結果・締切時オッズ欠損、重複、未公開原文。取り逃した締切前オッズは欠測件数のみ |
 | 03:00 | `backup` | `mysqldump` と `BACKUP_VERIFY_DB` への復元、テーブル件数の照合 |
-| 05:00 | `morning-program` | 当日出走表・開催日程・特記・得点率 |
-| 05:30 | `morning-detail` | 前検と公開済みコメント・機力 |
+| 05:00 | `morning-program` | 当日出走表・開催日程・特記・得点率。開催日程は全場で1回取得し、一般戦の特記・得点率は省略 |
+| 05:30 | `morning-detail` | 前検と公開済みコメント・機力。未登録の節があれば開催日程を先に取得 |
 | 06:00〜23:59 の10分ごと | `open-api` | 当日 Open API の取得と差分保存 |
 | 06:00〜23:59 の毎分 | `realtime` | 締切10・5・1分前の予定オッズ、展示後の直前・独自展示、締切後の未公開結果と締切時オッズ |
 | 起動時 | `resume` | 前日・当日の未公開原文の公開と当日 Open API。過ぎた予定オッズは補完しない |

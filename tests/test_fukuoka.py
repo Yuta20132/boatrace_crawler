@@ -87,6 +87,31 @@ def test_bad(page, old, new):
         parse_fukuoka(body.replace(old, new).encode(), DAY, 1, page)
 
 
+@pytest.mark.parametrize("page", ["fukuoka_race", "fukuoka_ratings"])
+@pytest.mark.parametrize("state", ["done", "not-yet"])
+def test_live_race_tab(page, state):
+    body = race_page() if page == "fukuoka_race" else rating_page()
+    body = body.replace("tab_race_item done", f"tab_race_item {state}")
+    ratings, times, _ = parse_fukuoka(body.encode(), DAY, 1, page)
+    assert len(ratings or times) == 6
+    for old, new in [
+        ("common22.css", "common18.css"),
+        ("20261218", "20261217"),
+        ('race=\\"1\\"', 'race=\\"2\\"'),
+        (f"tab_race_item {state} current", f"tab_race_item {state}"),
+        (f"tab_race_item {state} current", "tab_race_item other current"),
+    ]:
+        with pytest.raises(ValueError, match="不一致"):
+            parse_fukuoka(body.replace(old, new).encode(), DAY, 1, page)
+
+
+def test_live_day_tab():
+    body = race_page().replace("tab_nthday_item done", "tab_nthday_item not-yet")
+    assert len(parse_fukuoka(body.encode(), DAY, 1, "fukuoka_race")[1]) == 6
+    with pytest.raises(ValueError, match="不一致"):
+        parse_fukuoka(body.encode(), date(2026, 12, 19), 1, "fukuoka_race")
+
+
 def test_unpublished():
     assert parse_fukuoka(
         "次節開催までしばらくお待ちください".encode(), DAY, 1, "fukuoka_race"

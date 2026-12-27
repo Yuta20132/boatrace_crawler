@@ -5,7 +5,7 @@ from decimal import Decimal
 from unicodedata import normalize
 from urllib.parse import parse_qs, urlsplit
 
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup, Comment, Tag
 from pydantic import BaseModel, Field
 
 from boatrace_crawler.parsers.open_api.models import (
@@ -33,6 +33,7 @@ class Official(BaseModel):
     records: list[dict] = Field(default_factory=list)
     withdrawals: dict[int, list[int]] = Field(default_factory=dict)
     night_basis: str | None = None
+    no_event: bool = False
 
 
 # Open API codes.md の grade_number_source。出走表見出しの is- クラスと対応する。
@@ -491,6 +492,70 @@ def meeting_rows(soup: BeautifulSoup, page: str, day: date, obs: Official) -> No
         raise ValueError("節の明細がありません")
 
 
+def _classes(node: Tag) -> list[str]:
+    return node.get("class", [])
+
+
+def _empty_meeting_page(
+    soup: BeautifulSoup, page: str, label: str, identity: dict[str, list[str]]
+) -> bool:
+    # 一般戦の特記事項・得点率はタブが無く、データなしの表示だけを返す。
+    # ページ名とタブの開催日・場、データなしの表示がそろった場合だけ空として扱う。
+    if page not in ("information", "pointrank"):
+        return False
+    if txt(soup.title).split("|")[0] != label:
+        return False
+    frames = soup.select(".contentsFrame1_inner")
+    if len(frames) != 1:
+        return False
+    frame = frames[0]
+    if any(
+        not isinstance(s, Comment) and s.strip()
+        for s in frame.find_all(string=True, recursive=False)
+    ):
+        return False
+    blocks = frame.find_all(recursive=False)
+    if len(blocks) < 2 or "tab3" not in _classes(blocks[0]):
+        return False
+    tabs = blocks[0].select("li")
+    if not tabs or any(
+        "is-active" in _classes(tab)
+        or label in txt(tab)
+        or not tab.a
+        or not tab.a.has_attr("href")
+        or f"/race/{page}?" in tab.a["href"]
+        or query(tab.a) != identity
+        for tab in tabs
+    ):
+        return False
+    if not any("/race/raceindex?" in tab.a["href"] for tab in tabs):
+        return False
+    body = blocks[1:]
+    if page == "pointrank":
+        return (
+            len(body) == 1
+            and "title12" in _classes(body[0])
+            and body[0].select_one(".title12_title") is not None
+            and _compact(txt(body[0])) == "※データはありません。"
+        )
+    if len(body) % 2:
+        return False
+    for head, table in zip(body[::2], body[1::2], strict=True):
+        rows = table.select("tr")
+        if (
+            "title7" not in _classes(head)
+            or not txt(head.select_one(".title7_mainLabel"))
+            or "table1" not in _classes(table)
+            or len(table.select("table")) != 1
+            or len(rows) != 1
+            or len(rows[0].find_all(["td", "th"])) != 1
+            or _compact(txt(rows[0])) != "※現在、お知らせはありません。"
+            or _compact(txt(table)) != _compact(txt(rows[0]))
+        ):
+            return False
+    return True
+
+
 def parse_official(
     body: bytes, day: date, stadium: int, race: int | None, page: str
 ) -> Official:
@@ -523,10 +588,15 @@ def parse_official(
     }
     if page in labels:
         if not any(
-            labels[page] in txt(x) for x in soup.select("li.is-active")
-        ) or not any(
             query(a) == identity for a in soup.select('a[href*="/race/raceindex?"]')
         ):
+            raise ValueError("節ページが一致しません")
+        if not any(labels[page] in txt(x) for x in soup.select("li.is-active")):
+            if source == "ippan" and _empty_meeting_page(
+                soup, page, labels[page], identity
+            ):
+                obs.no_event = True
+                return obs
             raise ValueError("節ページが一致しません")
         meeting_rows(soup, page, day, obs)
         return obs

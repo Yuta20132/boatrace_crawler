@@ -14,12 +14,20 @@ _RACE_TOP = "艇番 級別/支部レーサー名登録番号/出身地/年齢 �
 _RACE_SUB = ["一周", "まわり足", "直線"]
 
 
+def _current_tab(html: str, kind: str, attr: str, value: str) -> bool:
+    # 開催中の未終了レースは not-yet、終了後は done で表示される。
+    return any(
+        f'tab_{kind}_item {state} current\\" {attr}=\\"{value}\\"' in html
+        for state in ("done", "not-yet")
+    )
+
+
 def _identity(body: bytes, day: date, race: int) -> None:
     html = body.decode()
     if (
         "common22.css" not in html
-        or f'tab_nthday_item done current\\" day=\\"{day:%Y%m%d}\\"' not in html
-        or f'tab_race_item done current\\" race=\\"{race}\\"' not in html
+        or not _current_tab(html, "nthday", "day", f"{day:%Y%m%d}")
+        or not _current_tab(html, "race", "race", str(race))
     ):
         raise ValueError("福岡の場・開催日・R番号が不一致です")
 

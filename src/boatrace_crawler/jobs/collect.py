@@ -17,7 +17,10 @@ from boatrace_crawler.jobs.select import (
 from boatrace_crawler.repositories.odds import Target
 from boatrace_crawler.services.collect_odds import collect_page
 from boatrace_crawler.services.import_daily import collect_day
-from boatrace_crawler.services.official import collect_official_page
+from boatrace_crawler.services.official import (
+    collect_meeting_schedules,
+    collect_official_page,
+)
 
 
 def _fail(
@@ -91,6 +94,49 @@ def fetch_official(
         )
     except (OSError, ValueError, SQLAlchemyError, httpx.HTTPError) as exc:
         _fail(report, stadium, race, started, exc)
+
+
+def fetch_meeting_schedules(
+    report: JobReport,
+    engine: Engine,
+    root: Path,
+    fetcher: HttpFetcher,
+    day: date,
+    stadiums: list[int],
+) -> None:
+    started = time.monotonic()
+    try:
+        result = collect_meeting_schedules(engine, root, fetcher, day, stadiums)
+    except (OSError, ValueError, SQLAlchemyError, httpx.HTTPError) as exc:
+        _fail(report, None, None, started, exc)
+        return
+    elapsed = int((time.monotonic() - started) * 1000)
+    counted = False
+    for stadium in stadiums:
+        fetched = 0
+        if result.fetched is not None and not counted:
+            if (
+                stadium in result.errors
+                or result.fetches.get(stadium) == result.fetched
+            ):
+                fetched, counted = 1, True
+        if stadium in result.errors:
+            report.add(
+                stadium=stadium,
+                fetched=fetched,
+                status="failed",
+                detail=str(result.errors[stadium]),
+                elapsed_ms=elapsed,
+            )
+        elif stadium in result.fetches:
+            report.add(
+                stadium=stadium,
+                fetched=fetched,
+                registered=1,
+                status="success",
+                detail=f"meeting_schedule fetch_id={result.fetches[stadium]}",
+                elapsed_ms=elapsed,
+            )
 
 
 def fetch_odds(
