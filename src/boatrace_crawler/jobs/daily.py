@@ -4,13 +4,19 @@ from sqlalchemy.orm import Session
 
 from boatrace_crawler.clients.open_api import today_jst
 from boatrace_crawler.jobs.collect import (
+    fetch_meeting_schedules,
     fetch_odds,
     fetch_official,
     fetch_open_api,
     fetch_stadium_pages,
     stadium_morning_keys,
 )
-from boatrace_crawler.jobs.query import previous_day_gaps, racing_stadiums
+from boatrace_crawler.jobs.query import (
+    general_grade,
+    meeting_registered,
+    previous_day_gaps,
+    racing_stadiums,
+)
 from boatrace_crawler.jobs.runner import JobReport
 from boatrace_crawler.jobs.runtime import crawl_runtime, now_utc
 from boatrace_crawler.odds_types import PAGES
@@ -74,16 +80,22 @@ def morning_program(report: JobReport) -> None:
         fetch_open_api(report, engine, root, fetcher, day, today=True)
         with Session(engine) as session:
             stadiums = racing_stadiums(session, day)
+        fetch_meeting_schedules(report, engine, root, fetcher, day, stadiums)
         for stadium in stadiums:
-            fetch_official(
-                report, engine, root, fetcher, day, stadium, None, "meeting_schedule"
-            )
-            fetch_official(
-                report, engine, root, fetcher, day, stadium, None, "information"
-            )
-            fetch_official(
-                report, engine, root, fetcher, day, stadium, None, "pointrank"
-            )
+            with Session(engine) as session:
+                general = general_grade(session, day, stadium)
+            if general:
+                # 一般戦の特記事項と得点率は提供されず、データなしの画面になる。
+                report.add(
+                    stadium=stadium,
+                    status="skipped",
+                    detail="information pointrank general_grade",
+                )
+            else:
+                for page in ("information", "pointrank"):
+                    fetch_official(
+                        report, engine, root, fetcher, day, stadium, None, page
+                    )
             for race in _races(engine, day, stadium) or list(range(1, 13)):
                 fetch_official(
                     report, engine, root, fetcher, day, stadium, race, "racelist"
@@ -96,10 +108,26 @@ def morning_detail(report: JobReport) -> None:
     with crawl_runtime() as (engine, root, fetcher):
         with Session(engine) as session:
             stadiums = racing_stadiums(session, day)
+            missing = [s for s in stadiums if not meeting_registered(session, day, s)]
+        # morning-program が節を登録する前でも前検を保存できるよう、未登録の節を補う。
+        failed: set[int | None] = set()
+        if missing:
+            before = len(report.events)
+            fetch_meeting_schedules(report, engine, root, fetcher, day, missing)
+            failed = {e.stadium for e in report.events[before:] if e.status == "failed"}
         for stadium in stadiums:
-            fetch_official(
-                report, engine, root, fetcher, day, stadium, None, "rankingmotor"
-            )
+            with Session(engine) as session:
+                registered = meeting_registered(session, day, stadium)
+            if registered:
+                fetch_official(
+                    report, engine, root, fetcher, day, stadium, None, "rankingmotor"
+                )
+            elif stadium not in failed and None not in failed:
+                report.add(
+                    stadium=stadium,
+                    status="failed",
+                    detail="節未登録。rankingmotor を取得できません",
+                )
             fetch_stadium_pages(
                 report,
                 engine,
