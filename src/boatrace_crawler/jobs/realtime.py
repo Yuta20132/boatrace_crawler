@@ -44,7 +44,12 @@ def realtime_tick(report: JobReport) -> None:
                 rows = targets(session, day, race.stadium, race.race)
                 if rows:
                     targets_by_key[race.stadium, race.race] = rows[0]
+        not_closed: set[tuple[int, int]] = set()
         for action in actions:
+            key = (action.stadium, action.race)
+            if action.kind == "odds_closing" and key in not_closed:
+                # 同じレースの他画面も発売中とみなし、次回の実行で確認する。
+                continue
             if action.kind == "odds_scheduled":
                 target = targets_by_key.get((action.stadium, action.race))
                 if target is None:
@@ -57,12 +62,13 @@ def realtime_tick(report: JobReport) -> None:
                     target,
                     action.page or "odds3t",
                     "scheduled",
+                    realtime=True,
                 )
             elif action.kind == "odds_closing":
                 target = targets_by_key.get((action.stadium, action.race))
                 if target is None:
                     continue
-                fetch_odds(
+                outcome = fetch_odds(
                     report,
                     engine,
                     root,
@@ -70,7 +76,10 @@ def realtime_tick(report: JobReport) -> None:
                     target,
                     action.page or "odds3t",
                     "closing",
+                    realtime=True,
                 )
+                if outcome == "not_closed_yet":
+                    not_closed.add(key)
             elif action.kind == "beforeinfo":
                 fetch_official(
                     report,

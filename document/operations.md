@@ -163,6 +163,9 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli job realtime
 
 - 同じジョブの多重起動はホストとコンテナ内のロックで拒否し、ログへ `skipped overlapping` を残します。実行日、場、R、取得件数、登録件数、所要時間、終了状態は標準出力と `JOB_LOG_DIR/jobs.jsonl` に書きます。
 - `realtime` は `collect-odds --mode scheduled` と同じく、予定枠の60秒を過ぎた倍率を現在値で埋めません。欠測は `check-previous` と `monitor` が件数で示します。
+- 全国公式サイトは1応答に約8〜11秒かかります。`realtime` は予定オッズ（3連単を優先）、展示、締切後の順に処理します。締切まで11秒未満なら予定取得を始めず、締切後に届いた予定取得は `missed_slot` として欠測にします。
+- `realtime` の締切時オッズは締切1分後から取得します。締切から15分未満に発売中の表示が返った場合は `not_closed_yet` として次回以降に再取得し、同じレースの残りの画面も次回に回します。15分以降も発売中なら失敗です。`missed_slot` と `not_closed_yet` は原文を公開し、観測行を作らずに `collection_attempts.status=skipped` と理由を記録します。手動の `collect-odds` と `daily-previous` は従来どおり失敗にします。
+- `realtime` の結果確認は締切6分後から始め、未掲載なら2分おき、締切30分以降は10分おきに再確認します。
 - 丸亀（15）は場公式の独自展示収集が未対応のため、全国公式の直前・結果・オッズだけを対象にします。
 - バックアップの復元先は `DB_NAME` と別の専用スキーマにし、事前に空で作成します。ダンプは Git に含めません。
 - `monitor` はジョブログの連続失敗、開催時間中の当日 Open API 更新、原文とバックアップ先の空き容量を見ます。Open API の更新は、当日フォルダの公開済み取得（`source_fetches.available_at_utc`）の最新時刻で見ます。番組行は変更時だけ追記するため、変更のない成功取得も更新に含めます。公開済みの取得が `MONITOR_STALL_MINUTES`（既定20分）より古いとき、または当日の公開がまだないときに失敗します。`MONITOR_MIN_FREE_MB` は環境のディスクに合わせて設定します。未設定なら監視は失敗します。
