@@ -37,6 +37,8 @@ def ready(session: Session, rid: int, now: datetime) -> bool:
             ORDER BY f.available_at_utc DESC, f.id DESC) AS rn
           FROM entry_previews e JOIN source_fetches f ON f.id=e.fetch_id
           WHERE e.race_id=:rid AND f.available_at_utc<=:now AND f.fetched_at_utc<=:now
+            AND e.exhibition_course BETWEEN 1 AND 6 AND e.exhibition_time_sec>0
+            AND e.exhibition_st IS NOT NULL
         ) ranked WHERE rn=1
     """),
         params,
