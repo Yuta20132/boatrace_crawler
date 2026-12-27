@@ -20,6 +20,41 @@ def racing_stadiums(session: Session, day: date) -> list[int]:
     )
 
 
+def meeting_registered(session: Session, day: date, stadium: int) -> bool:
+    return bool(
+        session.scalar(
+            text(
+                "SELECT 1 FROM meetings WHERE stadium_number=:s AND :day BETWEEN start_date AND end_date LIMIT 1"
+            ),
+            {"s": stadium, "day": day},
+        )
+    )
+
+
+def general_grade(session: Session, day: date, stadium: int) -> bool:
+    # 公開済みの番組と節のグレードがすべて一般（5）のときだけ一般戦とみなす。
+    params = {"s": stadium, "day": day}
+    latest: dict[int, int] = {}
+    for race_id, grade in session.execute(
+        text("""SELECT p.race_id, p.grade_number FROM races r
+        JOIN race_programs p ON p.race_id=r.id JOIN source_fetches f ON f.id=p.fetch_id
+        WHERE r.race_date=:day AND r.stadium_number=:s
+        AND f.available_at_utc IS NOT NULL AND p.grade_number IS NOT NULL
+        ORDER BY f.fetched_at_utc DESC, f.id DESC"""),
+        params,
+    ):
+        latest.setdefault(race_id, grade)
+    grades = set(latest.values())
+    grades.update(
+        session.scalars(
+            text("""SELECT grade_number FROM meetings WHERE stadium_number=:s
+            AND :day BETWEEN start_date AND end_date AND grade_number IS NOT NULL"""),
+            params,
+        )
+    )
+    return grades == {5}
+
+
 def load_races(engine: Engine, day: date, now: datetime) -> list[RaceClock]:
     clocks: list[RaceClock] = []
     with engine.connect() as connection:
@@ -124,6 +159,14 @@ def _clock(
             for page in cancelled_pages
             for minutes in OFFSETS
         )
+    result_checked_at = None
+    if close and now >= close and not result_ready:
+        result_checked_at = session.scalar(
+            text("""SELECT MAX(started_at_utc) FROM collection_attempts
+        WHERE source_kind='raceresult' AND target_date=:day
+          AND stadium_number=:stadium AND race_number=:race"""),
+            {"day": day, "stadium": stadium, "race": race},
+        )
     return RaceClock(
         race_id,
         day,
@@ -136,6 +179,7 @@ def _clock(
         result_ready,
         closing_pages,
         scheduled_slots,
+        result_checked_at,
     )
 
 

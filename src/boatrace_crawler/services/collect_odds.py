@@ -22,6 +22,23 @@ from boatrace_crawler.services.publication import publish_fetch, register_fetch
 from boatrace_crawler.storage.raw_storage import load_metadata, read_raw, write_metadata
 
 OFFSETS = (10, 5, 1)
+# 全国公式の応答は約8〜11秒かかる。残り時間がこれ未満なら予定取得を始めない。
+FETCH_BUDGET = timedelta(seconds=11)
+# 締切直後の発売中表示と、10分ごとの番組更新を待つ締切変更を許容する。
+CLOSING_GRACE = timedelta(minutes=15)
+
+
+class OddsDeferred(ValueError):
+    """定期実行で観測を作らずに終えた取得。次の機会か欠測として扱う。"""
+
+    def __init__(self, reason: str, fid: int) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.fid = fid
+
+
+def can_reach_before_close(close: datetime, now: datetime) -> bool:
+    return close - now >= FETCH_BUDGET
 
 
 def due(close: datetime | None, now: datetime) -> datetime | None:
@@ -43,8 +60,12 @@ def collect_page(
     *,
     force: bool = False,
     metadata: Path | None = None,
+    realtime: bool = False,
 ) -> tuple[int | None, int]:
-    """取得IDと新規明細数。対象時間外は (None, 0) を返す。"""
+    """取得IDと新規明細数。対象時間外は (None, 0) を返す。
+
+    realtime では締切直後の発売中表示と締切後に届いた予定取得を OddsDeferred にする。
+    """
     day, stadium, race = target.day, target.stadium, target.race
     url = odds_url(day, stadium, race, page)
     if mode not in ("closing", "live", "scheduled") or (
@@ -70,6 +91,13 @@ def collect_page(
                 recorded = no_event_fetch(session, target.id, page)
                 if recorded:
                     return recorded, 0
+            if (
+                realtime
+                and mode == "scheduled"
+                and close is not None
+                and not can_reach_before_close(close, now)
+            ):
+                return None, 0
             attempt = start(session, page, day, f"{mode}:{stadium:02d}:{race}R", url)
             session.execute(
                 text(
@@ -97,9 +125,50 @@ def collect_page(
                 with sessions.begin() as session:
                     finish(session, attempt, "skipped", fid=fid, size=size)
                 return fid, 0
+            received = raw.fetched_at_utc.astimezone(UTC).replace(tzinfo=None)
+            if realtime and not force and metadata is None and close is not None:
+                deferred = None
+                if mode == "scheduled" and snapshot.is_closing is not None:
+                    # 取得中に締切が早まっていれば早い方で判定する。
+                    with sessions.begin() as session:
+                        checked = datetime.now(UTC).replace(tzinfo=None)
+                        latest = deadline(session, target.id, max(received, checked))
+                    cutoff = min(close, latest) if latest else close
+                    if received >= cutoff:
+                        deferred = (
+                            "missed_slot",
+                            "締切後に受信したため予定枠を欠測にしました",
+                        )
+                elif (
+                    mode == "closing"
+                    and snapshot.is_closing is False
+                    and close <= received < close + CLOSING_GRACE
+                ):
+                    deferred = (
+                        "not_closed_yet",
+                        "締切直後のため発売中の表示です。後で再取得します",
+                    )
+                if deferred:
+                    reason, message = deferred
+
+                    # オッズの no_event は中止を表すため skipped を使う。観測行は作らない。
+                    def save_deferred(session: Session) -> None:
+                        finish(
+                            session,
+                            attempt,
+                            "skipped",
+                            fid=fid,
+                            http=http,
+                            size=size,
+                            error=message,
+                        )
+
+                    if not publish_fetch(sessions, fid, save_deferred):
+                        with sessions.begin() as session:
+                            finish(session, attempt, "skipped", fid=fid, size=size)
+                    raise OddsDeferred(reason, fid)
             if snapshot.is_closing is not (mode == "closing"):
                 raise ValueError(f"{mode} とオッズの発売状態が一致しません")
-            received = raw.fetched_at_utc.astimezone(UTC).replace(tzinfo=None)
             if mode != "closing" and (
                 close is None or received >= close or (slot and received < slot)
             ):
@@ -114,6 +183,8 @@ def collect_page(
             with sessions.begin() as session:
                 finish(session, attempt, "skipped", fid=fid, size=size)
             return fid, 0
+        except OddsDeferred:
+            raise
         except Exception as exc:
             if isinstance(exc, httpx.HTTPStatusError):
                 http = exc.response.status_code

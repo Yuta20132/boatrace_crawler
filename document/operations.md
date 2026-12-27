@@ -118,7 +118,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli collect-period
 
 - `all` は出走表 `racelist`、直前 `beforeinfo`、結果 `raceresult` の3画面です。単独指定もできます。R省略時は1〜12R、未判定のみの場合は登録済みのレースが対象です。期間指定では成功済みの画面をスキップし、`--force` で再取得します。
 - 出走表の見出しクラス `is-SGa` / `is-G1a` / `is-G1b` / `is-G2b` / `is-G3b` / `is-ippan` は [APIコード表](https://github.com/boatraceopenapi/api/blob/gh-pages/docs/v1/codes.md) のグレードコードへ変換し、`race_programs.grade_number` と節の `grade_number` に保存します。級別 `A1`〜`B2` と支部・出身地の表示も同コード表の番号にします。月間日程の色は凡例が `SG・PG1` と `G1・G2` をまとめるため、一意な `一般` と `G3` だけコード化します。凡例のオールレディース・ヴィーナスシリーズ・ルーキーシリーズ・マスターズリーグは `meeting_type` に残します。
-- 節単位はRを省略し、月間日程 `meeting_schedule` または初日の分かる出走表の登録後に、前検 `rankingmotor`、得点率 `pointrank`、告知 `information` を個別指定します。前検は取得済みの節をスキップします。欠場・帰郷は日付・R・登録番号を照合できる場合のみ反映します。風向は公式の画像クラスも保持します。
+- 節単位はRを省略し、月間日程 `meeting_schedule` または初日の分かる出走表の登録後に、前検 `rankingmotor`、得点率 `pointrank`、告知 `information` を個別指定します。前検は取得済みの節をスキップします。一般戦でタブが無くデータなしと明示された `pointrank`・`information` は `no_event` として記録します。欠場・帰郷は日付・R・登録番号を照合できる場合のみ反映します。風向は公式の画像クラスも保持します。
 - `collect-period` は適用年と前期1・後期2を指定します。LZHの展開にはmacOSのtarまたはLinuxのbsdtar（Docker同梱）が必要です。開催日のない期別資料は適用期で管理します。
 - どちらのコマンドも同じ対象を指定して `--metadata 原文の.meta.json` で単一画面・ファイルを再処理できます。取得IDと初回公開時刻を維持します。
 
@@ -154,8 +154,8 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli job realtime
 | 01:00 | `daily-previous` | 前日の Open API 再取得、未確定の公式結果、未公開の締切時オッズ |
 | 02:00 | `check-previous` | 前日の結果・締切時オッズ欠損、重複、未解消の未公開原文。取り逃した締切前オッズは欠測件数のみ |
 | 03:00 | `backup` | `mysqldump` と `BACKUP_VERIFY_DB` への復元、テーブル件数の照合 |
-| 05:00 | `morning-program` | 当日出走表・開催日程・特記・得点率 |
-| 05:30 | `morning-detail` | 前検と公開済みコメント・機力 |
+| 05:00 | `morning-program` | 当日出走表・開催日程・特記・得点率。開催日程は全場で1回取得し、一般戦の特記・得点率は省略 |
+| 05:30 | `morning-detail` | 前検と公開済みコメント・機力。未登録の節があれば開催日程を先に取得 |
 | 06:00〜23:59 の10分ごと | `open-api` | 当日 Open API の取得と差分保存 |
 | 06:00〜23:59 の毎分 | `realtime` | 締切10・5・1分前の予定オッズ、展示後の直前・独自展示、締切後の未公開結果と締切時オッズ |
 | 起動時 | `resume` | 前日・当日の未公開原文の公開と当日 Open API。過ぎた予定オッズは補完しない |
@@ -163,10 +163,13 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli job realtime
 
 - 同じジョブの多重起動はホストとコンテナ内のロックで拒否し、ログへ `skipped overlapping` を残します。実行日、場、R、取得件数、登録件数、所要時間、終了状態は標準出力と `JOB_LOG_DIR/jobs.jsonl` に書きます。
 - `realtime` は `collect-odds --mode scheduled` と同じく、予定枠の60秒を過ぎた倍率を現在値で埋めません。欠測は `check-previous` と `monitor` が件数で示します。
+- 全国公式サイトは1応答に約8〜11秒かかります。`realtime` は予定オッズ（3連単を優先）、展示、締切後の順に処理します。締切まで11秒未満なら予定取得を始めず、締切後に届いた予定取得は `missed_slot` として欠測にします。
+- `realtime` の締切時オッズは締切1分後から取得します。締切から15分未満に発売中の表示が返った場合は `not_closed_yet` として次回以降に再取得し、同じレースの残りの画面も次回に回します。15分以降も発売中なら失敗です。`missed_slot` と `not_closed_yet` は原文を公開し、観測行を作らずに `collection_attempts.status=skipped` と理由を記録します。手動の `collect-odds` と `daily-previous` は従来どおり失敗にします。
+- `realtime` の結果確認は締切6分後から始め、未掲載なら2分おき、締切30分以降は10分おきに再確認します。
 - `check-previous` は、公開済みの `race_programs.day_label`（中止・順延）、`race_conditions.race_status` / `is_cancelled`、`race_results.result_status`（cancelled / postponed）、またはオッズ画面の `no_event` で中止・順延が記録されたレースを、結果と締切時オッズの欠損に数えません。観測は取得元ごとの最新版を使い、確定結果（finished / void）があるレースは対象外にしません。該当件数は `cancelled_races` に出します。
-- `check-previous` の `unpublished` は、未公開原文が残る対象を1件ずつ数えます。同じ対象の後続の取得が公開済みなら `recovered` に数えます。締切時オッズは、同じ画面の締切時オッズか中止の記録があれば解消とみなします。締切前の予定オッズの失敗は `scheduled_odds_failed` に件数だけ残します。残った欠損は、場・R・取得元・fetch_id・対象・失敗理由を1件ずつログに出します。
+- `check-previous` の `unpublished` は、未公開原文が残る対象を1件ずつ数えます。同じ対象の後続の取得が公開済みなら `recovered` に数えます（`missed_slot` と `not_closed_yet` の見送りは除きます）。締切時オッズは、同じ画面の締切時オッズか中止の記録があれば解消とみなします。締切前の予定オッズの失敗は `scheduled_odds_failed` に件数だけ残します。残った欠損は、場・R・取得元・fetch_id・対象・失敗理由を1件ずつログに出します。
 - 丸亀（15）は場公式の独自展示収集が未対応のため、全国公式の直前・結果・オッズだけを対象にします。
-- バックアップの復元先は `DB_NAME` と別の専用スキーマにし、事前に空で作成します。ダンプは Git に含めません。
+- バックアップの復元先は `DB_NAME` と別の専用スキーマにし、事前に空で作成します。ダンプは Git に含めません。ダンプと復元はストリームで処理します。MariaDB クライアントでは自己署名証明書の共有 MySQL 8 に接続できるよう、TLS 暗号化を残して証明書の検証だけを外します。`mysqldump` や `mysql` が失敗したときは、パスワードを伏せた標準エラーをジョブログに残します。
 - `monitor` はジョブログの連続失敗、開催時間中の当日 Open API 更新、原文とバックアップ先の空き容量を見ます。Open API の更新は、当日フォルダの公開済み取得（`source_fetches.available_at_utc`）の最新時刻で見ます。番組行は変更時だけ追記するため、変更のない成功取得も更新に含めます。公開済みの取得が `MONITOR_STALL_MINUTES`（既定20分）より古いとき、または当日の公開がまだないときに失敗します。`MONITOR_MIN_FREE_MB` は環境のディスクに合わせて設定します。未設定なら監視は失敗します。
 - 接続先スキーマ（既定は `boatrace`）に開催年を分けず書き込みます。2027年以降も同じスキーマを使います。
 - 手順書の配置案では原文を HDD 側へ置く例として `HOST_DATA_DIR=/data/boatrace` があります。実際のマウントと共有 MySQL の保存先は環境で確認してください。機材の CPU や容量の数値要件はリポジトリでは定めません。

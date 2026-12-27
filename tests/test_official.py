@@ -1,3 +1,4 @@
+import gzip
 import os
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 from boatrace_crawler.clients.base import FetchedBody
 from boatrace_crawler.config import DatabaseSettings
 from boatrace_crawler.database import make_engine
+from boatrace_crawler.jobs.query import general_grade, meeting_registered
 from boatrace_crawler.parsers.official import parse_official, seconds
 from boatrace_crawler.parsers.period import parse_period
 from boatrace_crawler.repositories.daily import (
@@ -19,7 +21,11 @@ from boatrace_crawler.repositories.daily import (
     result_observation,
 )
 from boatrace_crawler.repositories.official import meeting_at
-from boatrace_crawler.services.official import collect_official_page, unclassified
+from boatrace_crawler.services.official import (
+    collect_meeting_schedules,
+    collect_official_page,
+    unclassified,
+)
 
 DAY = date(2026, 12, 17)
 
@@ -256,3 +262,108 @@ def test_stage_keys():
     assert [
         (x["stage_index"], x["stage_label"], x["penalty_points"]) for x in obs.records
     ] == [(1, "予選", -5), (2, "決勝", -5)]
+
+
+def _ippan(page: str) -> str:
+    path = Path(__file__).parent / "fixtures" / f"stadium01-kiryu-{page}-ippan.html.gz"
+    return gzip.decompress(path.read_bytes()).decode()
+
+
+IPPAN_DAY = date(2026, 12, 27)
+
+
+@pytest.mark.parametrize("page", ["information", "pointrank"])
+def test_general_grade_empty_meeting_page(page):
+    obs = parse_official(_ippan(page).encode(), IPPAN_DAY, 1, None, page)
+    assert obs.no_event and obs.grade_number == 5
+    assert obs.records == [] and obs.withdrawals == {}
+
+
+@pytest.mark.parametrize("page", ["information", "pointrank"])
+def test_general_grade_empty_meeting_page_identity(page):
+    body = _ippan(page)
+    other = "pointrank" if page == "information" else "information"
+    for day, stadium, kind in [
+        (IPPAN_DAY + timedelta(days=1), 1, page),
+        (IPPAN_DAY, 2, page),
+        (IPPAN_DAY, 1, other),
+        (IPPAN_DAY, 1, "rankingmotor"),
+    ]:
+        with pytest.raises(ValueError):
+            parse_official(body.encode(), day, stadium, None, kind)
+    mixed = body.replace(
+        "resultlist?jcd=01&amp;hd=20261227", "resultlist?jcd=02&amp;hd=20261227"
+    )
+    with pytest.raises(ValueError, match="節ページが一致しません"):
+        parse_official(mixed.encode(), IPPAN_DAY, 1, None, page)
+
+
+@pytest.mark.parametrize(
+    ("page", "old", "new"),
+    [
+        ("information", "is-ippan", "is-G1a"),
+        ("pointrank", "is-ippan", "is-G3b"),
+        ("information", "<title>レース特記事項", "<title>レース一覧"),
+        ("pointrank", "<li>", '<li class="is-active">'),
+        ("pointrank", "resultlist?", "pointrank?"),
+        ("pointrank", "※ データはありません。", "メンテナンス中"),
+        ("pointrank", '<div class="title12">', '<table></table><div class="title12">'),
+        ("information", "※ 現在、お知らせはありません。", "欠場"),
+        ("information", "</tbody>", "<tr><td>追加</td></tr></tbody>"),
+        ("information", 'class="title7"', 'class="other"'),
+        ("information", 'class="tab3 is-type1__3rdadd"', 'class="other"'),
+    ],
+)
+def test_general_grade_unexpected_meeting_layout(page, old, new):
+    body = _ippan(page)
+    assert old in body
+    with pytest.raises(ValueError, match="節ページが一致しません"):
+        parse_official(body.replace(old, new, 1).encode(), IPPAN_DAY, 1, None, page)
+
+
+@pytest.mark.skipif(
+    os.getenv("BOATRACE_TEST_MYSQL") != "1"
+    or DatabaseSettings().db_name != "boatrace_phase6_test",
+    reason="Phase 6専用MySQL",
+)
+def test_mysql_shared_meeting_schedule(tmp_path: Path):
+    engine = make_engine(DatabaseSettings())
+    # 日程表の先頭が30日になるよう、前月が30日の月を使う。
+    day = date(2200 + SystemRandom().randrange(500), 12, 2)
+    urls: list[str] = []
+
+    class Fetch:
+        def get(self, url: str) -> FetchedBody:
+            urls.append(url)
+            rows = "".join(
+                f"""<tr><th><a href="/data/stadium?jcd={s:02d}">場</a></th><td></td>
+                <td colspan="2" class="is-gradeColor{g}"><a href="/race/raceindex?jcd={s:02d}&amp;hd={day:%Y%m%d}">節{s}</a></td><td></td></tr>"""
+                for s, g in ((1, "Ippan"), (12, "G3"))
+            )
+            body = f"""<table><thead><tr><th>場</th><th>30</th><th>1</th><th>2</th><th>3</th></tr></thead>
+            <tbody>{rows}</tbody></table>""".encode()
+            return FetchedBody(url, body, datetime.now(UTC))
+
+    result = collect_meeting_schedules(engine, tmp_path, Fetch(), day, [1, 12, 24])
+    assert len(urls) == 1 and set(result.errors) == {24}
+    assert result.fetches == {1: result.fetched, 12: result.fetched}
+    again = collect_meeting_schedules(engine, tmp_path, Fetch(), day, [1, 12])
+    assert len(urls) == 1 and again.fetches == result.fetches
+    with Session(engine) as s:
+        assert meeting_registered(s, day, 1) and not meeting_registered(s, day, 24)
+        assert general_grade(s, day, 1) and not general_grade(s, day, 12)
+        assert (
+            s.scalar(
+                text("SELECT count(*) FROM meetings WHERE fetch_id=:f"),
+                dict(f=result.fetched),
+            )
+            == 2
+        )
+        assert (
+            s.scalar(
+                text("SELECT IS_FREE_LOCK(:k)"),
+                dict(k=f"official:boatrace_phase6_test:{day}:1"),
+            )
+            == 1
+        )
+    engine.dispose()

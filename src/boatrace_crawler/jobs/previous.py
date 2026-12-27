@@ -52,6 +52,7 @@ class _Attempt:
     stadium: int | None
     race: int | None
     error: str | None
+    deferred: bool = False
 
 
 def _in(sql: str, name: str):
@@ -125,12 +126,19 @@ def _attempts(session: Session, day: date, sources: list[str]) -> dict[int, _Att
         {"day": day, "sources": sources},
     )
     for row in rows:
+        earlier = attempts.get(row.fetch_id)
+        # realtime の missed_slot / not_closed_yet は理由付きの skipped で公開される。
+        # 公開済み原文の再処理による理由なしの skipped とは区別する。
+        deferred = (earlier is not None and earlier.deferred) or (
+            row.status == "skipped" and bool(row.error_message)
+        )
         attempts[row.fetch_id] = _Attempt(
             row.target,
             row.status,
             row.stadium_number,
             row.race_number,
             row.error_message,
+            deferred,
         )
     return attempts
 
@@ -200,6 +208,9 @@ def _unpublished_gaps(session: Session, day: date) -> tuple[list[Gap], int, int]
         attempt = attempts.get(fetch.id)
         key = _target_key(fetch, attempt)
         if fetch.published:
+            if fetch.source in PAGES and attempt and attempt.deferred:
+                # 観測行を作らない見送りは、先の失敗を解消したことにしない。
+                continue
             latest_published[key] = fetch.order
             if fetch.source in PAGES and attempt and attempt.status == "no_event":
                 closing.add((fetch.source, fetch.url))

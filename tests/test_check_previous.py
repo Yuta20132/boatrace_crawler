@@ -275,6 +275,35 @@ def test_scheduled_success_does_not_recover_closing(store):
     assert f"fetch_id={fid}" in check.gaps[0].detail
 
 
+def test_deferred_closing_odds_do_not_recover_failure(store):
+    store.complete()
+    fid = store.odds(1, "closing", page="odds3f", published=False, error="x")
+    store.fetch(
+        "odds3f",
+        url="https://example.invalid/odds3f?rno=1",
+        target="closing:10:1R",
+        status="skipped",
+        stadium=10,
+        race=1,
+        error="締切直後のため発売中の表示です。後で再取得します",
+    )
+    check = store.check()
+    assert check.counts["unpublished"] == 1
+    assert check.counts["recovered"] == 0
+    assert f"fetch_id={fid}" in check.gaps[0].detail
+    store.odds(1, "closing", page="odds3f")
+    assert store.check().gaps == []
+
+
+def test_reprocessed_odds_still_recover_failure(store):
+    store.complete()
+    store.odds(1, "live", page="odds3f", published=False, error="x")
+    store.odds(1, "live", page="odds3f", status="skipped")
+    check = store.check()
+    assert check.gaps == []
+    assert check.counts["recovered"] == 1
+
+
 def test_failed_scheduled_odds_are_informational(store):
     store.complete()
     store.odds(1, "scheduled", published=False, error="締切前の受信を確認できません")

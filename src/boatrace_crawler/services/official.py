@@ -1,6 +1,7 @@
 import shutil
 import subprocess
 import sys
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
@@ -34,7 +35,7 @@ from boatrace_crawler.parsers.kojima import parse_kojima
 from boatrace_crawler.parsers.mikuni import parse_mikuni
 from boatrace_crawler.parsers.miyajima import parse_miyajima
 from boatrace_crawler.parsers.naruto import parse_naruto
-from boatrace_crawler.parsers.official import parse_official
+from boatrace_crawler.parsers.official import Official, parse_official
 from boatrace_crawler.parsers.omura import parse_comments, parse_race
 from boatrace_crawler.parsers.open_api.models import JST
 from boatrace_crawler.parsers.period import parse_period
@@ -377,8 +378,10 @@ def collect_official_page(
                         status = "no_event"
                 else:
                     obs = parse_official(body, day, stadium, race, page)
-                    if (page == "raceresult" and not obs.race.result) or (
-                        page == "beforeinfo" and not obs.race.previews
+                    if (
+                        obs.no_event
+                        or (page == "raceresult" and not obs.race.result)
+                        or (page == "beforeinfo" and not obs.race.previews)
                     ):
                         status = "no_event"
                     save_official(session, day, stadium, page, obs, fid)
@@ -402,3 +405,116 @@ def collect_official_page(
         with sessions.begin() as session:
             finish(session, attempt, status, fid=fid, http=http, size=size)
         return fid
+
+
+@dataclass
+class MeetingSchedules:
+    fetches: dict[int, int] = field(default_factory=dict)
+    errors: dict[int, ValueError] = field(default_factory=dict)
+    fetched: int | None = None
+
+
+def collect_meeting_schedules(
+    engine: Engine,
+    root: Path,
+    fetcher: HttpFetcher,
+    day: date,
+    stadiums: list[int],
+    *,
+    resume: bool = True,
+) -> MeetingSchedules:
+    # 月間日程は全場で同じURL。1回の取得を全場で共有し、同じ公開時刻で保存する。
+    result = MeetingSchedules()
+    targets = sorted(set(stadiums))
+    if not targets:
+        return result
+    page = "meeting_schedule"
+    url = official_url(day, targets[0], None, page)
+    database = engine.url.database
+    with job_lock(
+        engine,
+        f"schedule:{database}:{day}",
+        [f"official:{database}:{day}:{s}" for s in targets],
+    ) as sessions:
+        attempts: dict[int, int] = {}
+        with sessions.begin() as session:
+            for stadium in targets:
+                target = f"{page}:{stadium}:None"
+                if resume:
+                    existing = session.scalar(
+                        text(
+                            """SELECT a.fetch_id FROM collection_attempts a JOIN source_fetches f ON a.fetch_id=f.id WHERE a.target=:target AND a.target_date=:day AND a.source_kind=:page AND a.status='success' AND f.available_at_utc IS NOT NULL ORDER BY f.fetched_at_utc DESC,f.id DESC LIMIT 1"""
+                        ),
+                        dict(target=target, day=day, page=page),
+                    )
+                    if existing:
+                        result.fetches[stadium] = existing
+                        continue
+                attempt = start(session, page, day, target, url)
+                session.execute(
+                    text(
+                        "UPDATE collection_attempts SET stadium_number=:s WHERE id=:a"
+                    ),
+                    dict(s=stadium, a=attempt),
+                )
+                attempts[stadium] = attempt
+        if not attempts:
+            return result
+        fid = http = size = None
+        try:
+            raw = save_raw(root, page, day, fetcher.get(url), "html")
+            http = 200
+            write_metadata(root, raw)
+            fid = register_fetch(sessions, raw)
+            body = read_raw(root, raw)
+            size = len(body)
+            parsed: dict[int, Official] = {}
+            for stadium in attempts:
+                try:
+                    parsed[stadium] = parse_official(body, day, stadium, None, page)
+                except ValueError as exc:
+                    result.errors[stadium] = exc
+                except (AttributeError, IndexError, KeyError, TypeError) as exc:
+                    result.errors[stadium] = ValueError(
+                        f"日程の解析に失敗しました {type(exc).__name__}"
+                    )
+
+            def save(session: Session) -> None:
+                for stadium, obs in parsed.items():
+                    save_official(session, day, stadium, page, obs, fid)
+
+            # 1場も解析できない原文は未公開のまま残す。
+            if parsed:
+                publish_fetch(sessions, fid, save)
+        except Exception as exc:
+            if isinstance(exc, httpx.HTTPStatusError):
+                http = exc.response.status_code
+            with sessions.begin() as session:
+                for attempt in attempts.values():
+                    finish(
+                        session,
+                        attempt,
+                        "failed",
+                        fid=fid,
+                        http=http,
+                        size=size,
+                        error=type(exc).__name__,
+                    )
+            raise
+        with sessions.begin() as session:
+            for stadium, attempt in attempts.items():
+                if stadium in parsed:
+                    finish(session, attempt, "success", fid=fid, http=http, size=size)
+                    result.fetches[stadium] = fid
+                else:
+                    finish(
+                        session,
+                        attempt,
+                        "failed",
+                        fid=fid,
+                        http=http,
+                        size=size,
+                        error="ValueError",
+                    )
+        result.fetched = fid
+        return result
