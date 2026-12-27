@@ -13,6 +13,24 @@ services:
     volumes:
       - ${HOST_DATA_DIR:-./data}:/app/data
 
+  omura-preview:
+    <<: *runtime
+    profiles: [omura]
+    build:
+      context: .
+      target: crawler
+    command: ["python", "-m", "boatrace_crawler.jobs.omura_preview", "serve"]
+    init: true
+    restart: unless-stopped
+    volumes:
+      - ${HOST_DATA_DIR:-./data}:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-m", "boatrace_crawler.jobs.omura_preview", "health"]
+      interval: 60s
+      timeout: 15s
+      retries: 2
+      start_period: 30s
+
   init-db:
     <<: *runtime
     profiles: [db-tools]

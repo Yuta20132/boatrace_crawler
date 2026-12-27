@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, MetaData, Table, func, select, text, tuple_
+from sqlalchemy import JSON, MetaData, Table, case, func, select, text, tuple_
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session
 
@@ -150,19 +150,32 @@ def _latest(
     ids: list[int],
     keys: tuple[str, ...],
     *,
-    source: str,
+    source: str | None,
     cutoff: datetime | None = None,
 ) -> dict[tuple, Row]:
     f = source_fetches.c
-    rank = func.row_number().over(
-        partition_by=[table.c[k] for k in keys],
-        order_by=(f.fetched_at_utc.desc(), f.id.desc()),
-    )
+    order = [f.fetched_at_utc.desc(), f.id.desc()]
     filters = [
-        f.source_kind == source,
         table.c.race_id.in_(ids),
         f.available_at_utc.is_not(None),
     ]
+    if source is None and table.name == "entry_previews" and cutoff is not None:
+        # Rank across sources only when reading. Deduplication stays source-specific.
+        complete = (
+            table.c.exhibition_course.between(1, 6)
+            & (table.c.exhibition_time_sec > 0)
+            & table.c.exhibition_st.is_not(None)
+        )
+        order = [
+            case((complete, 1), else_=0).desc(),
+            f.available_at_utc.desc(),
+            f.id.desc(),
+        ]
+    else:
+        filters.append(f.source_kind == source)
+    rank = func.row_number().over(
+        partition_by=[table.c[k] for k in keys], order_by=order
+    )
     if cutoff is not None:
         filters.extend([f.available_at_utc <= cutoff, f.fetched_at_utc <= cutoff])
         if table.name == "race_weather":
@@ -441,6 +454,8 @@ def pre_race_observations(
             else ("open_api", "archive", "archive_zip", "beforeinfo")
         )
         selected = {}
+        if name == "entry_previews":
+            priority = (None,)
         for source in priority:
             rows = _latest(
                 session,

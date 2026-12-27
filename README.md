@@ -131,3 +131,18 @@ git diff --check
 ```
 
 [MySQL 統合テスト](document/operations.md#ローカルでの確認)には専用のテストスキーマを使用します。実装は [CLI](src/boatrace_crawler/cli.py)、[解析処理](src/boatrace_crawler/parsers/)、[DB 保存処理](src/boatrace_crawler/repositories/) からたどれます。
+
+### 大村の締切5分前予測向け補助収集
+
+当日の番組・締切変更・結果・払戻は既存の定期ジョブで取得する。全国のオッズ取得が長引いても、大村（24）の直前情報を別プロセスで毎分確認できる。同じDB・データ領域を使い、1台のみで起動する。
+
+```sh
+docker compose up -d --build omura-preview
+docker compose ps omura-preview
+docker compose logs --tail 30 omura-preview
+docker compose stop omura-preview
+```
+
+JST 6時から日付変更まで、最新の公開済み締切まで5分超〜16分以内のレースで、6艇分の展示タイム・ST・進入または展示時の風向・風速・水温・波高が不足する場合だけ全国公式 beforeinfo を取得する。原文と公開時刻を保存し、部分公開は次回再確認する。公式の is-wind1〜17 は新規取得から風向番号にも保存し、未知の表記はNULLのままにする。既存行は変更しない。結果時の天候や遅れて到着したデータを締切前の入力として補完しない。
+
+ヘルスチェックは直近210秒以内の正常巡回（対象なし・夜間待機を含む）を示す。データの充足は jobs.jsonl の incomplete_preview と予測側の見送り理由も確認する。自動再起動は unless-stopped。単発実行は常駐停止中に docker compose run --rm -T omura-preview python -m boatrace_crawler.jobs.omura_preview once を使う。

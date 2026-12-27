@@ -18,6 +18,7 @@ from boatrace_crawler.parsers.open_api.models import (
     Result,
     Weather,
 )
+from boatrace_crawler.parsers.wind import IMAGES
 
 
 class Official(BaseModel):
@@ -318,6 +319,7 @@ def weather(soup: BeautifulSoup, phase: str) -> list[Weather]:
                 data[field] = number(v) if unit == "°C" else integer(v)
     if not any(v is not None for v in data.values()):
         return []
+    data["wind_direction_number"] = IMAGES.get(data.get("wind_direction_number_source"))
     observation = Weather(phase=phase, **data)
     observation.derive_wind("beforeinfo" if phase == "preview" else "raceresult")
     return [observation]

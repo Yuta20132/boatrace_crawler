@@ -44,6 +44,7 @@ def test_all_stadiums_and_official_images():
         for phase in ("preview", "result"):
             (obs,) = weather(soup, phase)
             assert obs.wind_direction_label == f"is-wind{n}"
+            assert obs.wind_direction_number == n
             assert obs.relative_wind_direction == expected
 
 
