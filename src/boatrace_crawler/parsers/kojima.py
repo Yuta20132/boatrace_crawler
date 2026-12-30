@@ -90,6 +90,12 @@ def parse_kojima(
         raise ValueError("児島の見出しが不正です")
     rows = tables[0].select("tbody tr")
     if exhibition:
+        # 欠場艇の直前に、調整行とは別の1セル「欠場」行が入ることがある。
+        rows = [
+            row
+            for row in rows
+            if not (len(row.select("td")) == 1 and row.get_text(strip=True) == "欠場")
+        ]
         if len(rows) != 12 or any(len(r.select("td")) != 1 for r in rows[1::2]):
             raise ValueError("児島の調整重量欄が不正です")
         rows = rows[::2]
