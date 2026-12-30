@@ -56,6 +56,16 @@ def _racers(rows: dict[int, list[Tag]]) -> dict[int, int]:
     return racers
 
 
+def _hayami_day_matches(programs: dict[int, list[Tag]], day: date) -> bool:
+    days = set()
+    for cells in programs.values():
+        for link in cells[7].select("a[href]"):
+            match = re.search(r"[?&]day=(\d{8})", link.get("href", ""))
+            if match:
+                days.add(match[1])
+    return bool(days) and days == {day.strftime("%Y%m%d")}
+
+
 def parse_kiryu(
     body: bytes, day: date, race: int, page: str
 ) -> tuple[list[Rating], list[Exhibition], list[Comment]]:
@@ -137,8 +147,18 @@ def parse_kiryu(
         ):
             raise ValueError("桐生の機番・登録番号が一致しません")
         dates = cells[4].select(".item-date")
-        if dates and dates[0].get_text(strip=True) != day.strftime("%Y/%m/%d"):
-            raise ValueError("桐生の表示日が一致しません")
+        if dates:
+            shown = dates[0].get_text(strip=True)
+            requested = day.strftime("%Y/%m/%d")
+            if shown != requested:
+                # 節の2日目以降、履歴の先頭は前日以前の記者コメント日。
+                # 早見リンクの day が要求日なら、そのページの評価だけを使う。
+                try:
+                    shown_day = date.fromisoformat(shown.replace("/", "-"))
+                except ValueError as exc:
+                    raise ValueError("桐生の表示日が一致しません") from exc
+                if shown_day >= day or not _hayami_day_matches(programs, day):
+                    raise ValueError("桐生の表示日が一致しません")
         mark = mobile_mark(cells[2])
         if mark == "×":
             raise ValueError("桐生のモーター素性は3段階です")
