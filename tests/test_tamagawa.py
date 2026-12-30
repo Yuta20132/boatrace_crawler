@@ -104,3 +104,29 @@ def test_roster(kind):
     assert parse_site_roster(body, start, kind, 5) == [61]
     with pytest.raises(ValueError):
         parse_site_roster(body, DAY, kind, 5)
+
+
+def no_data_page() -> str:
+    times = "<td>36.57</td><td>-</td><td>0</td>"
+    notice = '<td colspan="3" rowspan="6">表示するデータがありません</td>'
+    return page().replace(times, notice, 1).replace(times, "")
+
+
+def test_missing_original_exhibition_has_no_observations():
+    assert parse_tamagawa(no_data_page().encode(), DAY, 1) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('rowspan="6"', 'rowspan="5"'),
+        ('colspan="3"', 'colspan="2"'),
+        ("表示するデータがありません", "取得エラー"),
+        ("?toban=4331", "?toban=4332"),
+        (">6<", ">5<"),
+        ("6.72</td></tr>", "6.72</td><td>5.47</td></tr>"),
+    ],
+)
+def test_bad_missing_data_table(old, new):
+    with pytest.raises(ValueError):
+        parse_tamagawa(no_data_page().replace(old, new, 1).encode(), DAY, 1)
