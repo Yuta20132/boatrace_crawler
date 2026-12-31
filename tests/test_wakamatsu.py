@@ -65,6 +65,22 @@ def test_exhibitions():
     ) == (2, 4002, Decimal("37"), None, Decimal("6.02"))
     empty = doc.replace("37.00", "-").replace("6.02", "")
     assert parse_wakamatsu(empty.encode(), DAY, 1, "wakamatsu_race") == ([], [], [])
+    unpublished = doc.replace(
+        "<td>6.86</td><td>37.00</td><td>未計測</td><td>6.02</td>",
+        "<td>-.--</td>",
+    ).replace(
+        "<td>-.--</td>",
+        "<td>-.--</td><td colspan='3'>表示するデータがありません</td>",
+        1,
+    )
+    assert parse_wakamatsu(unpublished.encode(), DAY, 1, "wakamatsu_race") == (
+        [],
+        [],
+        [],
+    )
+    partial = unpublished.replace("<td>-.--</td>", "<td>6.86</td>", 1)
+    with pytest.raises(ValueError, match="列数または枠欄が不正です"):
+        parse_wakamatsu(partial.encode(), DAY, 1, "wakamatsu_race")
 
 
 @pytest.mark.parametrize(

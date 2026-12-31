@@ -73,6 +73,16 @@ def parse_wakamatsu(
         if len(rows) != 12 or any(len(row.select("td")) != 1 for row in rows[1::2]):
             raise ValueError("若松の調整重量行が不正です")
         groups = rows[::2]
+        # 展示タイムが未掲載のあいだ、一周・まわり足・直線の列がまだ無い。
+        unpublished = True
+        for group in groups:
+            cells = group.select(":scope > td")
+            time = cells[4].get_text(strip=True) if len(cells) > 4 else ""
+            if len(cells) >= 8 or time not in ("", "-.--"):
+                unpublished = False
+                break
+        if unpublished:
+            return [], [], []
     if len(groups) != 6:
         raise ValueError("若松の艇数が不正です")
     entries = {}
