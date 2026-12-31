@@ -231,3 +231,60 @@ def test_withdrawn_opening_unpublished(day):
         "kiryu_ratings",
     )
     assert (ratings, times, comments) == ([], [], [])
+
+
+def _with_hayami(doc: str, day: date) -> str:
+    stamp = day.strftime("%Y%m%d")
+    return doc.replace(
+        "<td></td></tr><tr>",
+        f"<td><a href='/sp/index.php?page=yosou-syussou&run=0&day={stamp}&race=7'>7</a></td></tr><tr>",
+    )
+
+
+def test_earlier_history_date_with_hayami():
+    day = date(2026, 12, 28)
+    doc = _with_hayami(ratings_page(day), day).replace(
+        "<p class='item-date'>2026/12/28</p>",
+        "<p class='item-date'>2026/12/27</p>",
+    )
+    ratings, times, comments = parse_kiryu(doc.encode(), day, 1, "kiryu_ratings")
+    assert not times and not comments
+    assert [(r.entry_number, r.motor_number, r.motor_rating) for r in ratings] == [
+        (n, 50 + n, "○") for n in range(1, 7)
+    ]
+    with pytest.raises(ValueError, match="表示日が一致しません"):
+        parse_kiryu(
+            ratings_page(day)
+            .replace(
+                "<p class='item-date'>2026/12/28</p>",
+                "<p class='item-date'>2026/12/27</p>",
+            )
+            .encode(),
+            day,
+            1,
+            "kiryu_ratings",
+        )
+    with pytest.raises(ValueError, match="表示日が一致しません"):
+        parse_kiryu(
+            _with_hayami(ratings_page(day), date(2026, 12, 27))
+            .replace(
+                "<p class='item-date'>2026/12/28</p>",
+                "<p class='item-date'>2026/12/27</p>",
+            )
+            .encode(),
+            day,
+            1,
+            "kiryu_ratings",
+        )
+    with pytest.raises(ValueError, match="表示日が一致しません"):
+        parse_kiryu(
+            _with_hayami(ratings_page(day), day)
+            .replace(
+                "<p class='item-date'>2026/12/28</p>",
+                "<p class='item-date'>2026/12/29</p>",
+            )
+            .encode(),
+            day,
+            1,
+            "kiryu_ratings",
+        )
