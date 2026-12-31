@@ -28,22 +28,39 @@ def parse_tamagawa(body: bytes, day: date, race: int) -> list[Exhibition]:
     ):
         raise ValueError("多摩川のR番号・独自展示表が不正です")
     result = []
-    for row in tables[0].select("tbody tr"):
+    rows = tables[0].select("tbody tr")
+    # 未掲載時だけ、独自展示の3列が6艇分まとめて1セルになる。
+    unavailable = False
+    for index, row in enumerate(rows):
         cells = row.find_all("td", recursive=False)
-        if len(cells) != 9 or "waku" not in cells[0].get("class", []):
+        if index == 0 and len(cells) == 7:
+            notice = cells[-1]
+            unavailable = (
+                notice.get("colspan") == "3"
+                and notice.get("rowspan") == "6"
+                and notice.get_text(strip=True) == "表示するデータがありません"
+                and not notice.img
+            )
+        width = (7 if index == 0 else 6) if unavailable else 9
+        if len(cells) != width or "waku" not in cells[0].get("class", []):
             raise ValueError("多摩川の展示行が不正です")
         lane = int(cells[0].get_text(strip=True))
         racer = racer_number(cells[1])
         profile = cells[1].select_one(".com-rname a[href]")
         if not profile or not profile["href"].endswith(f"?toban={racer}"):
             raise ValueError("多摩川の登録番号が一致しません")
+        times = (
+            (None, None, None)
+            if unavailable
+            else tuple(decimal_value(cell_value(c)) for c in cells[6:9])
+        )
         result.append(
             Exhibition(
                 lane,
-                *(decimal_value(cell_value(c)) for c in cells[6:9]),
+                *times,
                 racer_number=racer,
             )
         )
     if sorted(x.entry_number for x in result) != list(range(1, 7)):
         raise ValueError("多摩川の枠番が不正です")
-    return result
+    return [] if unavailable else result
