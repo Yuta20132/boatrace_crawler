@@ -44,6 +44,32 @@ def page(race: bool) -> str:
     return html
 
 
+def test_withdrawn_notice_row():
+    # 2026-12-29 9R: 5号艇の調整行の直後に1セル「欠場」、6号艇の展示タイムは空。
+    body = (
+        page(True)
+        .replace(
+            '<tr><td class="waku06">6</td>',
+            '<tr><td>欠場</td></tr><tr><td class="waku06">6</td>',
+            1,
+        )
+        .replace(
+            '<td class="waku06">6</td><td><ul><li><a href="?toban=4016">選手</a></li><li class="small">4016/山口/47/57kg</li></ul></td><td>A2</td><td>57</td><td>0</td><td>6.74</td><td>36.75</td><td>未計測</td><td>0</td>',
+            '<td class="waku06">6</td><td><ul><li><a href="?toban=4016">選手</a></li><li class="small">4016/山口/47/57kg</li></ul></td><td>A2</td><td>57</td><td>0</td><td></td><td></td><td></td><td></td>',
+            1,
+        )
+    )
+    _, times, _ = parse_kojima(body.encode(), DAY, 1, "kojima_race", PREV)
+    assert sorted(t.entry_number for t in times) == [1, 2, 3, 4, 5]
+    broken = page(True).replace(
+        '<tr><td class="waku06">6</td>',
+        '<tr><td>不明</td></tr><tr><td class="waku06">6</td>',
+        1,
+    )
+    with pytest.raises(ValueError, match="調整重量欄が不正です"):
+        parse_kojima(broken.encode(), DAY, 1, "kojima_race", PREV)
+
+
 def test_exhibition():
     assert stadium_url(DAY, 16, 1, "kojima_race") == BASE + "kyogi/16/pc/st0201.htm"
     body = page(True)
