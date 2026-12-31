@@ -105,6 +105,25 @@ def integer(value: str) -> int | None:
     return int(value) if value not in ("", "-", "--") else None
 
 
+class UnconfirmedMeetingEnd(ValueError):
+    # 表示上の終了日は採用せず、翌月ページで実終了を確認する。
+    def __init__(self, obs: Official):
+        super().__init__("開催節の両端を確認できません")
+        self.obs = obs
+
+
+def confirmed_meeting_end(partial: Official, confirmed: Official) -> Official:
+    if (
+        confirmed.start != partial.start
+        or confirmed.title != partial.title
+        or confirmed.end is None
+        or partial.end is None
+        or confirmed.end < partial.end
+    ):
+        raise ValueError("開催節の両端を確認できません")
+    return confirmed
+
+
 def schedule(soup: BeautifulSoup, day: date, stadium: int) -> Official:
     # 月の前後も表示される。リンクのhdは節初日とは限らない。
     link = soup.select_one(f'tbody th a[href$="stadium?jcd={stadium:02d}"]')
@@ -122,12 +141,7 @@ def schedule(soup: BeautifulSoup, day: date, stadium: int) -> Official:
     for cell in row.select("td"):
         end = start + timedelta(days=int(cell.get("colspan", 1)) - 1)
         if start <= day <= end:
-            if (
-                not cell.a
-                or not txt(cell)
-                or start == first
-                or end == first + timedelta(days=len(headers) - 1)
-            ):
+            if not cell.a or not txt(cell) or start == first:
                 raise ValueError("開催節の両端を確認できません")
             q = query(cell.a)
             if (
@@ -143,7 +157,7 @@ def schedule(soup: BeautifulSoup, day: date, stadium: int) -> Official:
                 ),
                 None,
             )
-            return Official(
+            obs = Official(
                 title=cell.a.get_text(strip=True),
                 start=start,
                 end=end,
@@ -151,6 +165,9 @@ def schedule(soup: BeautifulSoup, day: date, stadium: int) -> Official:
                 grade_number=_SCHEDULE_GRADES.get(grade) if grade else None,
                 meeting_type=_SCHEDULE_TYPES.get(grade) if grade else None,
             )
+            if end == first + timedelta(days=len(headers) - 1):
+                raise UnconfirmedMeetingEnd(obs)
+            return obs
         start = end + timedelta(days=1)
     raise ValueError("日程がありません")
 

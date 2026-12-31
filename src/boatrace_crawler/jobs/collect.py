@@ -114,12 +114,8 @@ def fetch_meeting_schedules(
     counted = False
     for stadium in stadiums:
         fetched = 0
-        if result.fetched is not None and not counted:
-            if (
-                stadium in result.errors
-                or result.fetches.get(stadium) == result.fetched
-            ):
-                fetched, counted = 1, True
+        if result.fetch_count and not counted:
+            fetched, counted = result.fetch_count, True
         if stadium in result.errors:
             report.add(
                 stadium=stadium,

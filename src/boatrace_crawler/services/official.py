@@ -35,7 +35,12 @@ from boatrace_crawler.parsers.kojima import parse_kojima
 from boatrace_crawler.parsers.mikuni import parse_mikuni
 from boatrace_crawler.parsers.miyajima import parse_miyajima
 from boatrace_crawler.parsers.naruto import parse_naruto
-from boatrace_crawler.parsers.official import Official, parse_official
+from boatrace_crawler.parsers.official import (
+    Official,
+    UnconfirmedMeetingEnd,
+    confirmed_meeting_end,
+    parse_official,
+)
 from boatrace_crawler.parsers.omura import parse_comments, parse_race
 from boatrace_crawler.parsers.open_api.models import JST
 from boatrace_crawler.parsers.period import parse_period
@@ -412,6 +417,7 @@ class MeetingSchedules:
     fetches: dict[int, int] = field(default_factory=dict)
     errors: dict[int, ValueError] = field(default_factory=dict)
     fetched: int | None = None
+    fetch_count: int = 0
 
 
 def collect_meeting_schedules(
@@ -469,9 +475,12 @@ def collect_meeting_schedules(
             body = read_raw(root, raw)
             size = len(body)
             parsed: dict[int, Official] = {}
+            pending: dict[int, Official] = {}
             for stadium in attempts:
                 try:
                     parsed[stadium] = parse_official(body, day, stadium, None, page)
+                except UnconfirmedMeetingEnd as exc:
+                    pending[stadium] = exc.obs
                 except ValueError as exc:
                     result.errors[stadium] = exc
                 except (AttributeError, IndexError, KeyError, TypeError) as exc:
@@ -486,6 +495,7 @@ def collect_meeting_schedules(
             # 1場も解析できない原文は未公開のまま残す。
             if parsed:
                 publish_fetch(sessions, fid, save)
+            result.fetch_count = 1
         except Exception as exc:
             if isinstance(exc, httpx.HTTPStatusError):
                 http = exc.response.status_code
@@ -501,20 +511,77 @@ def collect_meeting_schedules(
                         error=type(exc).__name__,
                     )
             raise
+        next_fid = next_http = next_size = None
+        confirmed: dict[int, Official] = {}
+        if pending:
+            next_month = date(
+                day.year + (day.month == 12),
+                1 if day.month == 12 else day.month + 1,
+                1,
+            )
+            next_url = official_url(next_month, targets[0], None, page)
+            try:
+                raw = save_raw(root, page, day, fetcher.get(next_url), "html")
+                next_http = 200
+                write_metadata(root, raw)
+                next_fid = register_fetch(sessions, raw)
+                next_body = read_raw(root, raw)
+                next_size = len(next_body)
+                result.fetch_count += 1
+                for stadium, partial in pending.items():
+                    # 月間日程の日付欄は対象月の1日から数える。翌月ページは翌月の日で読む。
+                    confirm_day = (
+                        partial.end
+                        if partial.end and partial.end >= next_month
+                        else next_month
+                    )
+                    try:
+                        confirmed[stadium] = confirmed_meeting_end(
+                            partial,
+                            parse_official(next_body, confirm_day, stadium, None, page),
+                        )
+                    except ValueError as exc:
+                        result.errors[stadium] = exc
+                    except (AttributeError, IndexError, KeyError, TypeError) as exc:
+                        result.errors[stadium] = ValueError(
+                            f"日程の解析に失敗しました {type(exc).__name__}"
+                        )
+
+                def save_next(session: Session) -> None:
+                    for stadium, obs in confirmed.items():
+                        save_official(session, day, stadium, page, obs, next_fid)
+
+                if confirmed:
+                    publish_fetch(sessions, next_fid, save_next)
+            except Exception:
+                for stadium in pending:
+                    result.errors.setdefault(
+                        stadium, ValueError("開催節の両端を確認できません")
+                    )
         with sessions.begin() as session:
             for stadium, attempt in attempts.items():
                 if stadium in parsed:
                     finish(session, attempt, "success", fid=fid, http=http, size=size)
                     result.fetches[stadium] = fid
+                elif stadium in confirmed:
+                    finish(
+                        session,
+                        attempt,
+                        "success",
+                        fid=next_fid,
+                        http=next_http,
+                        size=next_size,
+                    )
+                    result.fetches[stadium] = next_fid
                 else:
                     finish(
                         session,
                         attempt,
                         "failed",
-                        fid=fid,
-                        http=http,
-                        size=size,
+                        fid=next_fid if stadium in pending else fid,
+                        http=next_http if stadium in pending else http,
+                        size=next_size if stadium in pending else size,
                         error="ValueError",
                     )
-        result.fetched = fid
+        result.fetched = next_fid or fid
         return result
