@@ -130,3 +130,35 @@ def test_missing_original_exhibition_has_no_observations():
 def test_bad_missing_data_table(old, new):
     with pytest.raises(ValueError):
         parse_tamagawa(no_data_page().replace(old, new, 1).encode(), DAY, 1)
+
+
+def test_pending_time():
+    assert (
+        parse_tamagawa(page().replace("36.57", "-.--").encode(), DAY, 1)[0].lap_time_sec
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "minutes,standard,n,pages",
+    [
+        (17, False, 0, []),
+        (16, False, 0, ["beforeinfo", "tamagawa_race"]),
+        (10, True, 5, ["tamagawa_race"]),
+        (6, False, 6, ["beforeinfo"]),
+        (6, True, 6, []),
+        (5, False, 0, []),
+    ],
+)
+def test_preview(monkeypatch, minutes, standard, n, pages):
+    from datetime import datetime, timedelta
+    from unittest.mock import Mock
+
+    from boatrace_crawler.jobs import tamagawa_preview as job
+
+    now = datetime(2027, 1, 1)
+    monkeypatch.setattr(job, "deadline", lambda *_: now + timedelta(minutes=minutes))
+    monkeypatch.setattr(job, "ready", lambda *_: standard)
+    db = Mock()
+    db.scalar.return_value = n
+    assert job.missing(db, 1, now) == pages

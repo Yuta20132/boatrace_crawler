@@ -1,0 +1,23 @@
+services:
+  preview:
+    image: boatrace_crawler-crawler:latest
+    env_file: [../boatrace_crawler/.env]
+    networks: [shared]
+    environment:
+      PYTHONPATH: /app/src
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: ["python", "-m", "boatrace_crawler.jobs.tamagawa_preview", "serve"]
+    init: true
+    restart: unless-stopped
+    volumes:
+      - ./src:/app/src:ro
+      - ${HOST_DATA_DIR:?}:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-m", "boatrace_crawler.jobs.tamagawa_preview", "health"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+networks:
+  shared:
+    external: true
+    name: ${DOCKER_NETWORK:-yutaxxx_default}
