@@ -52,7 +52,10 @@ def parse_tamagawa(body: bytes, day: date, race: int) -> list[Exhibition]:
         times = (
             (None, None, None)
             if unavailable
-            else tuple(decimal_value(cell_value(c)) for c in cells[6:9])
+            else tuple(
+                None if (value := cell_value(c)) == "-.--" else decimal_value(value)
+                for c in cells[6:9]
+            )
         )
         result.append(
             Exhibition(
