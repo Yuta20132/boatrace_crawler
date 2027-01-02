@@ -124,7 +124,8 @@ def _ratings(
     if not doc.table and "次節開催までしばらくお待ちください" in doc.get_text():
         return [], []
     script = " ".join(s.get_text() for s in doc.select("script"))
-    tide = f"{day.year}年{day.month}月{day.day}日の潮見"
+    # 潮見の見出しは月日をゼロ埋めする（例: 2027年01月02日）。
+    tide = f"{day.year}年{day.month:02d}月{day.day:02d}日の潮見"
     if (
         f'current\\" race=\\"{race}\\"' not in script
         or tide not in doc.get_text()
