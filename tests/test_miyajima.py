@@ -122,3 +122,21 @@ def test_draw():
         parse_draw(notice, doc.encode(), START, date(2026, 12, 18))
     with pytest.raises(ValueError):
         parse_draw(b"", doc.encode(), START, DAY)
+
+
+@pytest.mark.parametrize("label", ["欠　場", "欠 場", "欠場"])
+def test_withdrawn_boat_keeps_other_times(label):
+    body = page().replace(
+        "<td>36.3</td><td>-</td><td>0</td>", f"<td>{label}</td><td></td><td></td>"
+    )
+    ratings, times, comments = parse_miyajima(body.encode(), DAY, 1, PAGE)
+    assert [t.entry_number for t in times] == [1, 2, 4, 5, 6]
+    assert times[2].lap_time_sec == Decimal("36.4")
+    assert (len(ratings), len(comments)) == (6, 6)
+
+
+@pytest.mark.parametrize("label", ["欠　場予定", "欠", "36. 3"])
+def test_unknown_time_label(label):
+    body = page().replace("<td>36.3</td>", f"<td>{label}</td>")
+    with pytest.raises(ValueError, match="展示の数値が不正です"):
+        parse_miyajima(body.encode(), DAY, 1, PAGE)
