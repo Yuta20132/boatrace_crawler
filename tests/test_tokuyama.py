@@ -139,3 +139,26 @@ def test_roster(kind, start, title):
     assert parse_site_roster(body, start, kind, 18) == [33]
     with pytest.raises(ValueError):
         parse_site_roster(body, DAY, kind, 18)
+
+
+@pytest.mark.parametrize(
+    ("day", "label"),
+    [
+        (date(2027, 1, 2), "2027年01月02日"),
+        (date(2027, 9, 15), "2027年09月15日"),
+        (date(2027, 10, 5), "2027年10月05日"),
+    ],
+)
+def test_ratings_zero_padded_date(day, label):
+    body = rating_page().replace("2026年12月17日", label).encode()
+    ratings, _, comments = parse_tokuyama(body, day, 1, "tokuyama_ratings")
+    assert (len(ratings), len(comments)) == (6, 6)
+
+
+@pytest.mark.parametrize(
+    "label", ["2027年01月01日", "2027年02月02日", "2026年01月02日"]
+)
+def test_ratings_zero_padded_date_mismatch(label):
+    body = rating_page().replace("2026年12月17日", label).encode()
+    with pytest.raises(ValueError, match="徳山の開催日"):
+        parse_tokuyama(body, date(2027, 1, 2), 1, "tokuyama_ratings")
