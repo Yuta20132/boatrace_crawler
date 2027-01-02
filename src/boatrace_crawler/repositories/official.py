@@ -4,7 +4,6 @@ from sqlalchemy import MetaData, Table, text
 from sqlalchemy.orm import Session
 
 from boatrace_crawler.parsers.official import Official
-from boatrace_crawler.parsers.open_api.models import Result
 from boatrace_crawler.repositories.daily import _ensure, _latest, save_daily
 
 
@@ -109,37 +108,11 @@ def _conditions(session: Session, rid: int, fid: int, page: str, values: dict) -
         session.execute(table.insert().values(race_id=rid, fetch_id=fid, **values))
 
 
-def _cancelled_result(session: Session, day: date, stadium: int, race: int) -> bool:
-    latest = session.scalar(
-        text("""SELECT rr.result_status FROM races r
-        JOIN race_results rr ON rr.race_id=r.id
-        JOIN source_fetches f ON f.id=rr.fetch_id
-        WHERE r.race_date=:day AND r.stadium_number=:s AND r.race_number=:r
-        AND f.source_kind='raceresult' AND f.available_at_utc IS NOT NULL
-        ORDER BY f.fetched_at_utc DESC,f.id DESC LIMIT 1"""),
-        dict(day=day, s=stadium, r=race),
-    )
-    return latest == "cancelled"
-
-
 def save_official(
     session: Session, day: date, stadium: int, page: str, obs: Official, fid: int
 ) -> None:
     if obs.race:
-        race = obs.race
-        if (
-            page == "raceresult"
-            and race.result is None
-            and obs.conditions.get("race_status") == "postponed"
-            and _cancelled_result(session, day, stadium, race.race_number)
-        ):
-            # 中止の後に順延へ変わった場合だけ、中止の結果を順延の版で置き換える。
-            race = race.model_copy(
-                update={
-                    "result": Result(entries=[], payouts=[], result_status="postponed")
-                }
-            )
-        save_daily(session, day, [race], fid, night_basis=obs.night_basis)
+        save_daily(session, day, [obs.race], fid, night_basis=obs.night_basis)
     mid = _meeting(session, day, stadium, page, obs, fid)
     params = dict(day=day, s=stadium, mid=mid)
     if obs.race:

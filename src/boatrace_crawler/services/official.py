@@ -80,20 +80,13 @@ EXHIBITION_PARSERS = {
 
 
 def unclassified(
-    engine: Engine,
-    day: date,
-    stadium: int,
-    race: int | None,
-    *,
-    recheck_cancelled: bool = False,
+    engine: Engine, day: date, stadium: int, race: int | None
 ) -> list[int]:
-    # 当日の「レース中止」は後から順延に変わることがあるため、翌日の確認では対象に戻す。
-    done = "'finished','void'" + ("" if recheck_cancelled else ",'cancelled'")
     with engine.connect() as c:
         return list(
             c.scalars(
-                text(f"""SELECT r.race_number FROM races r WHERE race_date=:day AND stadium_number=:s AND (:r IS NULL OR race_number=:r)
-        AND NOT EXISTS(SELECT 1 FROM race_results rr JOIN source_fetches f ON rr.fetch_id=f.id WHERE rr.race_id=r.id AND f.available_at_utc IS NOT NULL AND rr.result_status IN ({done}))
+                text("""SELECT r.race_number FROM races r WHERE race_date=:day AND stadium_number=:s AND (:r IS NULL OR race_number=:r)
+        AND NOT EXISTS(SELECT 1 FROM race_results rr JOIN source_fetches f ON rr.fetch_id=f.id WHERE rr.race_id=r.id AND f.available_at_utc IS NOT NULL AND rr.result_status IN ('finished','void','cancelled'))
         ORDER BY r.race_number"""),
                 dict(day=day, s=stadium, r=race),
             )
@@ -389,7 +382,15 @@ def collect_official_page(
                     if not comments:
                         status = "no_event"
                 else:
-                    obs = parse_official(body, day, stadium, race, page)
+                    # 再処理でも判定が変わらないよう、原文の取得日時を使う。
+                    obs = parse_official(
+                        body,
+                        day,
+                        stadium,
+                        race,
+                        page,
+                        fetched_on=raw.fetched_at_utc.astimezone(JST).date(),
+                    )
                     if (
                         obs.no_event
                         or (page == "raceresult" and not obs.race.result)

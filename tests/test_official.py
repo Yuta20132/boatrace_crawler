@@ -261,8 +261,12 @@ def notice_page(label: str = "レース中止", day: date = DAY) -> str:
     return body.split('<div class="table1_boatImage1">')[0] + NOTICE.format(label)
 
 
+def later(body: bytes, race: int = 1, page: str = "raceresult"):
+    return parse_official(body, DAY, 24, race, page, fetched_on=DAY + timedelta(1))
+
+
 def test_result_cancelled_heading():
-    obs = parse_official(notice_page().encode(), DAY, 24, 1, "raceresult")
+    obs = later(notice_page().encode())
     result = obs.race.result
     assert (result.result_status, result.entries, result.payouts) == (
         "cancelled",
@@ -277,12 +281,25 @@ def test_result_cancelled_heading():
         "is_cancelled": True,
     }
     with pytest.raises(ValueError):
-        parse_official(notice_page().encode(), DAY, 24, 2, "raceresult")
+        later(notice_page().encode(), 2)
+
+
+@pytest.mark.parametrize("fetched_on", [None, DAY - timedelta(1), DAY])
+def test_cancelled_heading_ignored_until_next_day(fetched_on):
+    body = notice_page()
+    obs = parse_official(body.encode(), DAY, 24, 1, "raceresult", fetched_on=fetched_on)
+    assert obs.race.result is None
+    assert obs.conditions == {"is_fixed_entry": True, "has_stabilizer": True}
+    # 日タブなどによる従来の中止判定は当日でも有効。
+    body = body.replace("初日", "中止").encode()
+    obs = parse_official(body, DAY, 24, 1, "raceresult", fetched_on=fetched_on)
+    assert obs.race.result.result_status == "cancelled"
+    assert obs.conditions["status_label"] == "中止"
 
 
 def test_postponed_tab_wins_over_cancelled_heading():
     body = notice_page().replace("初日", "順延").encode()
-    obs = parse_official(body, DAY, 24, 1, "raceresult")
+    obs = later(body)
     assert obs.conditions["race_status"] == "postponed"
     assert obs.conditions["is_cancelled"] is False
     assert obs.race.result is None
@@ -300,15 +317,15 @@ def test_postponed_tab_wins_over_cancelled_heading():
     ],
 )
 def test_other_notices_stay_pending(body):
-    obs = parse_official(body.encode(), DAY, 24, 1, "raceresult")
+    obs = later(body.encode())
     assert obs.race.result is None and "race_status" not in obs.conditions
 
 
 def test_cancelled_heading_ignored_beside_results_or_on_other_pages():
     notice = NOTICE.format("レース中止").encode()
-    obs = parse_official(html("raceresult") + notice, DAY, 24, 1, "raceresult")
+    obs = later(html("raceresult") + notice)
     assert obs.race.result.result_status == "finished"
-    obs = parse_official(html("beforeinfo") + notice, DAY, 24, 1, "beforeinfo")
+    obs = later(html("beforeinfo") + notice, page="beforeinfo")
     assert "race_status" not in obs.conditions
 
 
@@ -321,13 +338,18 @@ def test_mysql_cancelled_heading(tmp_path: Path):
     engine = make_engine(DatabaseSettings())
     day = date(2001, 1, 1) + timedelta(days=SystemRandom().randrange(3000))
     body = b""
+    # JSTの翌日0時はUTCでは開催日の15時。
+    midnight = datetime(day.year, day.month, day.day, 15, tzinfo=UTC)
+    at = midnight - timedelta(hours=1)
 
     class Fetch:
         def get(self, url: str) -> FetchedBody:
-            return FetchedBody(url, body, datetime.now(UTC))
+            return FetchedBody(url, body, at)
 
-    def run(page: str = "raceresult") -> int:
-        return collect_official_page(engine, tmp_path, Fetch(), day, 24, 1, page)
+    def run(page: str = "raceresult", **kwargs) -> int:
+        return collect_official_page(
+            engine, tmp_path, Fetch(), day, 24, 1, page, **kwargs
+        )
 
     def state():
         now = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)
@@ -350,13 +372,20 @@ def test_mysql_cancelled_heading(tmp_path: Path):
 
     body = html("racelist", day)
     run("racelist")
-    body = notice_page("※ データはありません。", day).encode()
-    run()
+    body = notice_page(day=day).encode()
+    at = midnight - timedelta(seconds=1)
+    run(resume=True)
+    assert statuses("race_results", "result_status") == []
+    assert statuses("race_conditions", "race_status") == [None]
     due, counts = state()
     assert due and counts["missing_results"] == 1
+    assert unclassified(engine, day, 24, None) == [1]
 
-    body = notice_page(day=day).encode()
-    run()
+    # daily-previous と同じ resume=True でも、当日の未確定取得は再利用しない。
+    at = midnight
+    fid = run(resume=True)
+    at = midnight + timedelta(hours=1)
+    assert run(resume=True) == fid
     run()
     assert statuses("race_results", "result_status") == ["cancelled"]
     assert statuses("race_conditions", "race_status") == [None, "cancelled"]
@@ -364,14 +393,6 @@ def test_mysql_cancelled_heading(tmp_path: Path):
     assert not due
     assert (counts["missing_results"], counts["cancelled_races"]) == (0, 1)
     assert unclassified(engine, day, 24, None) == []
-    assert unclassified(engine, day, 24, None, recheck_cancelled=True) == [1]
-
-    body = notice_page(day=day).replace("初日", "順延").encode()
-    run()
-    run()
-    assert statuses("race_results", "result_status") == ["cancelled", "postponed"]
-    assert statuses("race_conditions", "race_status")[-1] == "postponed"
-    assert state()[1]["missing_results"] == 0
     engine.dispose()
 
 
