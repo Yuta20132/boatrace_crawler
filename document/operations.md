@@ -166,6 +166,7 @@ docker compose run --rm -T crawler python -m boatrace_crawler.cli job realtime
 - 全国公式サイトは1応答に約8〜11秒かかります。`realtime` は予定オッズ（3連単を優先）、展示、締切後の順に処理します。締切まで11秒未満なら予定取得を始めず、締切後に届いた予定取得は `missed_slot` として欠測にします。
 - `realtime` の締切時オッズは締切1分後から取得します。締切から15分未満に発売中の表示が返った場合は `not_closed_yet` として次回以降に再取得し、同じレースの残りの画面も次回に回します。15分以降も発売中なら失敗です。`missed_slot` と `not_closed_yet` は原文を公開し、観測行を作らずに `collection_attempts.status=skipped` と理由を記録します。手動の `collect-odds` と `daily-previous` は従来どおり失敗にします。
 - `realtime` の結果確認は締切6分後から始め、未掲載なら2分おき、締切30分以降は10分おきに再確認します。
+- 結果画面の見出しが「レース中止」で、着順・払戻の表がないレースは、開催日の翌日以降（JST）に取得した画面に限り `cancelled` として `race_results` と `race_conditions` に保存します。対象は `daily-previous` と過去日の `collect-official` です。当日の「レース中止」は後から順延に変わることがあるため、当日の取得では従来どおり未確定として扱います。判定には原文の取得日時を使います。日タブが「順延」なら順延を優先します。`realtime` は23:59 JSTまで起動できるため、日付をまたいで受信した画面は翌日の取得として扱います。
 - `check-previous` は、公開済みの `race_programs.day_label`（中止・順延）、`race_conditions.race_status` / `is_cancelled`、`race_results.result_status`（cancelled / postponed）、またはオッズ画面の `no_event` で中止・順延が記録されたレースを、結果と締切時オッズの欠損に数えません。観測は取得元ごとの最新版を使い、確定結果（finished / void）があるレースは対象外にしません。該当件数は `cancelled_races` に出します。
 - `check-previous` の `unpublished` は、未公開原文が残る対象を1件ずつ数えます。同じ対象の後続の取得が公開済みなら `recovered` に数えます（`missed_slot` と `not_closed_yet` の見送りは除きます）。締切時オッズは、同じ画面の締切時オッズか中止の記録があれば解消とみなします。締切前の予定オッズの失敗は `scheduled_odds_failed` に件数だけ残します。残った欠損は、場・R・取得元・fetch_id・対象・失敗理由を1件ずつログに出します。
 - 丸亀（15）は場公式の独自展示収集が未対応のため、全国公式の直前・結果・オッズだけを対象にします。

@@ -574,7 +574,13 @@ def _empty_meeting_page(
 
 
 def parse_official(
-    body: bytes, day: date, stadium: int, race: int | None, page: str
+    body: bytes,
+    day: date,
+    stadium: int,
+    race: int | None,
+    page: str,
+    *,
+    fetched_on: date | None = None,
 ) -> Official:
     soup = BeautifulSoup(
         re.sub(r"^\s*<\?xml.*?\?>", "", body.decode("utf-8-sig")), "lxml"
@@ -656,6 +662,23 @@ def parse_official(
                 race_status=code, status_label=label, is_cancelled=code == "cancelled"
             )
             break
+    # 締切後の中止は結果欄の見出し「レース中止」だけに出る。当日の見出しは後から
+    # 順延に変わることがあるため、開催日より後のJST日に取得した画面だけで採用する。
+    # 順延日にも同じ見出しが出るため、日タブなどの状態を優先する。
+    # 着順・払戻の表がある画面には使わない。
+    if (
+        status is None
+        and fetched_on is not None
+        and fetched_on > day
+        and page == "raceresult"
+        and "着" not in tables
+        and "勝式" not in tables
+        and [txt(h) for h in soup.select(".title12 > .title12_title")] == ["レース中止"]
+    ):
+        status = "cancelled"
+        obs.conditions.update(
+            race_status=status, status_label="レース中止", is_cancelled=True
+        )
     r = Race(
         race_date=day,
         stadium_number=stadium,

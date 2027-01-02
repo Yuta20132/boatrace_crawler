@@ -382,7 +382,15 @@ def collect_official_page(
                     if not comments:
                         status = "no_event"
                 else:
-                    obs = parse_official(body, day, stadium, race, page)
+                    # 再処理でも判定が変わらないよう、原文の取得日時を使う。
+                    obs = parse_official(
+                        body,
+                        day,
+                        stadium,
+                        race,
+                        page,
+                        fetched_on=raw.fetched_at_utc.astimezone(JST).date(),
+                    )
                     if (
                         obs.no_event
                         or (page == "raceresult" and not obs.race.result)
