@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 from bs4 import BeautifulSoup, Tag
 
@@ -69,6 +70,15 @@ def _entries(html: str, index: int, race: int) -> dict[int, tuple[int, list[Tag]
     return entries
 
 
+def _time(cell: Tag) -> Decimal | None:
+    value = cell_value(cell)
+    # 宮島は欠場艇のタイム欄を「欠　場」と表示する。他場の評価・コメント欄に
+    # 影響しないよう、空白の除去は宮島のタイム欄に限る。
+    if value is not None and re.fullmatch(r"欠\s*場", value):
+        return None
+    return decimal_value(value)
+
+
 def parse_miyajima(
     body: bytes, day: date, race: int, page: str
 ) -> tuple[list[Rating], list[Exhibition], list[Comment]]:
@@ -107,7 +117,7 @@ def parse_miyajima(
                 stamp.decompose()
         if message := cell_value(msg[3]):
             comments.append(Comment(racer, message, "before_race", None, lane))
-        values = [decimal_value(cell_value(t)) for t in ex[5:8]]
+        values = [_time(t) for t in ex[5:8]]
         if any(v is not None for v in values):
             times.append(Exhibition(lane, *values, racer_number=racer))
     return ratings, times, comments
