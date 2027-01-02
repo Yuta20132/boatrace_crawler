@@ -13,7 +13,13 @@ from sqlalchemy.orm import Session
 from boatrace_crawler.clients.base import FetchedBody
 from boatrace_crawler.config import DatabaseSettings
 from boatrace_crawler.database import make_engine
-from boatrace_crawler.jobs.query import general_grade, meeting_registered
+from boatrace_crawler.jobs.previous import check_previous_day
+from boatrace_crawler.jobs.query import (
+    general_grade,
+    load_races,
+    meeting_registered,
+)
+from boatrace_crawler.jobs.select import result_due
 from boatrace_crawler.parsers.official import parse_official, seconds
 from boatrace_crawler.parsers.period import parse_period
 from boatrace_crawler.repositories.daily import (
@@ -245,6 +251,128 @@ def test_empty_result_and_cancelled():
     )
     assert cancelled.race.result.result_status == "cancelled"
     assert cancelled.race.result.entries == []
+
+
+NOTICE = '<div class="title12"><h3 class="title12_title is-type1">{}</h3></div>'
+
+
+def notice_page(label: str = "レース中止", day: date = DAY) -> str:
+    body = html("raceresult", day).decode()
+    return body.split('<div class="table1_boatImage1">')[0] + NOTICE.format(label)
+
+
+def test_result_cancelled_heading():
+    obs = parse_official(notice_page().encode(), DAY, 24, 1, "raceresult")
+    result = obs.race.result
+    assert (result.result_status, result.entries, result.payouts) == (
+        "cancelled",
+        [],
+        [],
+    )
+    assert obs.conditions == {
+        "is_fixed_entry": True,
+        "has_stabilizer": True,
+        "race_status": "cancelled",
+        "status_label": "レース中止",
+        "is_cancelled": True,
+    }
+    with pytest.raises(ValueError):
+        parse_official(notice_page().encode(), DAY, 24, 2, "raceresult")
+
+
+def test_postponed_tab_wins_over_cancelled_heading():
+    body = notice_page().replace("初日", "順延").encode()
+    obs = parse_official(body, DAY, 24, 1, "raceresult")
+    assert obs.conditions["race_status"] == "postponed"
+    assert obs.conditions["is_cancelled"] is False
+    assert obs.race.result is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        notice_page("※ データはありません。"),
+        notice_page("2Rレース中止"),
+        notice_page("")
+        .replace("title12_title", "other")
+        .replace("></h3>", ">レース中止</h3>"),
+        notice_page("※ データはありません。") + "<p>レース中止</p>",
+    ],
+)
+def test_other_notices_stay_pending(body):
+    obs = parse_official(body.encode(), DAY, 24, 1, "raceresult")
+    assert obs.race.result is None and "race_status" not in obs.conditions
+
+
+def test_cancelled_heading_ignored_beside_results_or_on_other_pages():
+    notice = NOTICE.format("レース中止").encode()
+    obs = parse_official(html("raceresult") + notice, DAY, 24, 1, "raceresult")
+    assert obs.race.result.result_status == "finished"
+    obs = parse_official(html("beforeinfo") + notice, DAY, 24, 1, "beforeinfo")
+    assert "race_status" not in obs.conditions
+
+
+@pytest.mark.skipif(
+    os.getenv("BOATRACE_TEST_MYSQL") != "1"
+    or DatabaseSettings().db_name != "boatrace_phase6_test",
+    reason="Phase 6専用MySQL",
+)
+def test_mysql_cancelled_heading(tmp_path: Path):
+    engine = make_engine(DatabaseSettings())
+    day = date(2001, 1, 1) + timedelta(days=SystemRandom().randrange(3000))
+    body = b""
+
+    class Fetch:
+        def get(self, url: str) -> FetchedBody:
+            return FetchedBody(url, body, datetime.now(UTC))
+
+    def run(page: str = "raceresult") -> int:
+        return collect_official_page(engine, tmp_path, Fetch(), day, 24, 1, page)
+
+    def state():
+        now = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)
+        (clock,) = load_races(engine, day, now)
+        check = check_previous_day(engine, day, now)
+        return result_due(now, clock), check.counts
+
+    def statuses(table: str, column: str) -> list:
+        with engine.connect() as c:
+            return list(
+                c.scalars(
+                    text(f"""SELECT t.{column} FROM {table} t
+                    JOIN races r ON r.id=t.race_id
+                    JOIN source_fetches f ON f.id=t.fetch_id
+                    WHERE r.race_date=:d AND f.source_kind='raceresult'
+                    ORDER BY t.fetch_id"""),
+                    dict(d=day),
+                )
+            )
+
+    body = html("racelist", day)
+    run("racelist")
+    body = notice_page("※ データはありません。", day).encode()
+    run()
+    due, counts = state()
+    assert due and counts["missing_results"] == 1
+
+    body = notice_page(day=day).encode()
+    run()
+    run()
+    assert statuses("race_results", "result_status") == ["cancelled"]
+    assert statuses("race_conditions", "race_status") == [None, "cancelled"]
+    due, counts = state()
+    assert not due
+    assert (counts["missing_results"], counts["cancelled_races"]) == (0, 1)
+    assert unclassified(engine, day, 24, None) == []
+    assert unclassified(engine, day, 24, None, recheck_cancelled=True) == [1]
+
+    body = notice_page(day=day).replace("初日", "順延").encode()
+    run()
+    run()
+    assert statuses("race_results", "result_status") == ["cancelled", "postponed"]
+    assert statuses("race_conditions", "race_status")[-1] == "postponed"
+    assert state()[1]["missing_results"] == 0
+    engine.dispose()
 
 
 def test_stage_keys():

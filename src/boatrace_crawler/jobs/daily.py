@@ -38,10 +38,19 @@ def daily_previous(report: JobReport) -> None:
         with Session(engine) as session:
             stadiums = racing_stadiums(session, day)
         for stadium in stadiums:
-            pending = unclassified(engine, day, stadium, None)
+            pending = unclassified(engine, day, stadium, None, recheck_cancelled=True)
             for race in pending:
+                # 中止で成功済みの取得を再利用すると、後から付いた順延を読めない。
                 fetch_official(
-                    report, engine, root, fetcher, day, stadium, race, "raceresult"
+                    report,
+                    engine,
+                    root,
+                    fetcher,
+                    day,
+                    stadium,
+                    race,
+                    "raceresult",
+                    resume=False,
                 )
             with Session(engine) as session:
                 race_targets = targets(session, day, stadium, None)

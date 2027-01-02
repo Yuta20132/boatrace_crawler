@@ -413,3 +413,25 @@ def test_job_logs_remaining_gaps(store, monkeypatch):
     event = report.events[1]
     assert event.stadium == 24 and event.race is None
     assert f"source=rankingmotor fetch_id={fid}" in event.detail
+
+
+def test_daily_previous_rechecks_cancelled_results(store, monkeypatch):
+    store.race(1)
+    store.result(1, "cancelled")
+    store.complete(2, race=2)
+    calls = []
+
+    @contextmanager
+    def runtime():
+        yield store.engine, None, None
+
+    def fetch(report, engine, root, fetcher, day, stadium, race, page, **kwargs):
+        calls.append((race, page, kwargs))
+
+    monkeypatch.setattr(daily, "crawl_runtime", runtime)
+    monkeypatch.setattr(daily, "today_jst", lambda: DAY + timedelta(days=1))
+    monkeypatch.setattr(daily, "fetch_open_api", lambda *a, **k: None)
+    monkeypatch.setattr(daily, "fetch_official", fetch)
+    monkeypatch.setattr(daily, "targets", lambda *a: [])
+    daily.daily_previous(JobReport("daily-previous", DAY, datetime.now(UTC)))
+    assert calls == [(1, "raceresult", {"resume": False})]
